@@ -1,7 +1,7 @@
 name: mybike_app
 description: "My Bike App — Smart electric vehicle dashboard and controller."
 publish_to: 'none'
-version: 2.6.51+95
+version: 2.6.52+96
 environment:
   sdk: ^3.13.2
 dependencies:
@@ -22,6 +22,7 @@ dependencies:
   latlong2: ^0.10.1
   geolocator: ^14.1.2
   archive: ^4.6.0
+  file_picker: ^13.6.3
 dev_dependencies:
   flutter_test:
     sdk: flutter

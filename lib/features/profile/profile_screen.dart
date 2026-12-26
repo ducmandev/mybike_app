@@ -305,6 +305,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                     const PanelDivider(),
 
+                    // 1.1 Cập nhật Firmware (OTA)
+                    PanelActionRow(
+                      icon: Icons.system_update_rounded,
+                      iconColor: AppColors.primary,
+                      title: 'Cập nhật Firmware (OTA)',
+                      subtitle: 'Cloud vms.dat.bike & nạp file .bin / .zip qua BLE',
+                      onTap: () {
+                        Navigator.of(context).pushNamed('/ota');
+                      },
+                    ),
+
+                    const PanelDivider(),
+
                     // 2. Bác Sĩ Pin & Chẩn đoán BMS (động theo cấu hình 20S NMC / 23S LFP)
                     PanelActionRow(
                       icon: Icons.medical_services_outlined,

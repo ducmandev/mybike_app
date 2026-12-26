@@ -29,6 +29,9 @@ import '../services/trip_storage_service.dart';
 import '../services/vehicle_storage_service.dart';
 import '../services/parking_storage_service.dart';
 import '../session/bike_session_crypto.dart';
+import '../ota/ota_codec.dart';
+import '../ota/ota_models.dart';
+import '../ota/ota_uploader.dart';
 import '../utils/rssi_distance_helper.dart';
 import 'ble_command_queue.dart';
 import 'ble_logger.dart';
@@ -505,6 +508,7 @@ class BleController extends Notifier<BleState> {
   Timer? _pollTimer;
   bool _pollBusy = false;
   bool _authInProgress = false;
+  bool _otaInProgress = false;
   bool _pendingForceRssiRead = false;
   bool _radarScreenActive = false;
   BluetoothCharacteristic? _dashChar;
@@ -1355,7 +1359,8 @@ class BleController extends Notifier<BleState> {
         action,
         tag: tag,
         timeout: timeout,
-        shouldProceed: () => !_isCommandBusy && state.phase == BlePhase.connected,
+        shouldProceed: () =>
+            !_isCommandBusy && !_otaInProgress && state.phase == BlePhase.connected,
       );
 
   /// Ghi characteristic thông minh — tự động nhận diện withoutResponse dựa theo thuộc tính characteristic
@@ -1658,7 +1663,10 @@ class BleController extends Notifier<BleState> {
   /// Đọc giá trị hiện tại của 1 char setting (protected-decrypt + cắt stale-tail theo expectedLength).
   Future<Uint8List> readFwSettingRaw(String uuid, String label) async {
     final empty = Uint8List(0);
-    if (state.phase != BlePhase.connected || _hasPendingUserCommand || _authInProgress) {
+    if (state.phase != BlePhase.connected ||
+        _hasPendingUserCommand ||
+        _authInProgress ||
+        _otaInProgress) {
       return empty;
     }
     final c = _findCharacteristic(uuid);
@@ -1697,7 +1705,8 @@ class BleController extends Notifier<BleState> {
     if (state.phase != BlePhase.connected ||
         _sessionKey == null ||
         _hasPendingUserCommand ||
-        _authInProgress) {
+        _authInProgress ||
+        _otaInProgress) {
       return;
     }
     final idling =
@@ -1791,7 +1800,8 @@ class BleController extends Notifier<BleState> {
     if (state.phase != BlePhase.connected ||
         _sessionKey == null ||
         _hasPendingUserCommand ||
-        _authInProgress) {
+        _authInProgress ||
+        _otaInProgress) {
       return;
     }
 
@@ -2689,35 +2699,47 @@ class BleController extends Notifier<BleState> {
     // Poll 1 giây/lần (giữ GATT sống + nhận telemetry). Blob mã hoá trước
     // handshake là hành vi xe gốc — cờ dashboardEncrypted báo lên UI.
     _pollTimer?.cancel();
-    _pollTimer = Timer.periodic(
-        Duration(milliseconds: Gatt.dashboardPollMs), (_) => _pollDashboard());
-    await _pollDashboard(); // đọc ngay 1 lần
-    if (state.isAuthorized) {
-      // KHÔNG tự bật TripGpsTracker khi mới kết nối BLE (chống ghi nhầm khi đi ngang xe).
-      // TripGpsTracker chỉ được kích hoạt khi ECU xác nhận xe vào mode chạy & tốc độ > 4 km/h.
+    _pollTimer = null;
+    if (!_otaInProgress) {
+      _pollTimer = Timer.periodic(
+          Duration(milliseconds: Gatt.dashboardPollMs), (_) => _pollDashboard());
+      await _pollDashboard(); // đọc ngay 1 lần
+      if (state.isAuthorized) {
+        // KHÔNG tự bật TripGpsTracker khi mới kết nối BLE (chống ghi nhầm khi đi ngang xe).
+        // TripGpsTracker chỉ được kích hoạt khi ECU xác nhận xe vào mode chạy & tốc độ > 4 km/h.
 
-      // Đọc RSSI & Kiểm tra Walk-Up tức thì ở giây thứ 0 (Fast Walk-Up Check on Connect)
-      await _readAndIngestRssi(device, timeoutMs: 900);
+        // Đọc RSSI & Kiểm tra Walk-Up tức thì ở giây thứ 0 (Fast Walk-Up Check on Connect)
+        await _readAndIngestRssi(device, timeoutMs: 900);
 
-      // Giãn cách các tác vụ đọc thông số xe: refreshFwSettings ở 1500ms, fetchVehicleDiagnostics ở 4000ms
-      // để chống nghẽn hàng đợi GATT trên CoreBluetooth iOS (vốn chạy ở MTU = 23).
-      Future.delayed(const Duration(milliseconds: 1500), () {
-        if (state.phase == BlePhase.connected && state.isAuthorized) {
-          unawaited(refreshFwSettings());
-        }
-      });
-      Future.delayed(const Duration(milliseconds: 4000), () {
-        if (state.phase == BlePhase.connected && state.isAuthorized) {
-          unawaited(fetchVehicleDiagnostics());
-        }
-      });
+        // Giãn cách các tác vụ đọc thông số xe: refreshFwSettings ở 1500ms, fetchVehicleDiagnostics ở 4000ms
+        // để chống nghẽn hàng đợi GATT trên CoreBluetooth iOS (vốn chạy ở MTU = 23).
+        Future.delayed(const Duration(milliseconds: 1500), () {
+          if (state.phase == BlePhase.connected &&
+              state.isAuthorized &&
+              !_otaInProgress) {
+            unawaited(refreshFwSettings());
+          }
+        });
+        Future.delayed(const Duration(milliseconds: 4000), () {
+          if (state.phase == BlePhase.connected &&
+              state.isAuthorized &&
+              !_otaInProgress) {
+            unawaited(fetchVehicleDiagnostics());
+          }
+        });
+      }
     }
     return state.isAuthorized;
   }
 
   Future<void> _pollDashboard({bool forceRssiRead = false}) async {
     final c = _dashChar;
-    if (c == null || state.phase != BlePhase.connected || _authInProgress) return;
+    if (c == null ||
+        state.phase != BlePhase.connected ||
+        _authInProgress ||
+        _otaInProgress) {
+      return;
+    }
     if (_pollBusy) {
       if (forceRssiRead) _pendingForceRssiRead = true;
       return;
@@ -3282,7 +3304,12 @@ class BleController extends Notifier<BleState> {
   /// Đọc dữ liệu chi tiết Battery Log (207 byte) từ xe
   Future<void> fetchBatteryDetails() async {
     final dev = _device;
-    if (dev == null || state.phase != BlePhase.connected || _hasPendingUserCommand) return;
+    if (dev == null ||
+        state.phase != BlePhase.connected ||
+        _hasPendingUserCommand ||
+        _otaInProgress) {
+      return;
+    }
     _batteryChar ??= _findCharacteristic(Gatt.batteryLogCharacteristic);
     final bChar = _batteryChar;
     if (bChar == null) return;
@@ -4677,6 +4704,7 @@ class BleController extends Notifier<BleState> {
     } finally {
       _authInProgress = false;
       if (hadPollTimer &&
+          !_otaInProgress &&
           _dashChar != null &&
           state.phase == BlePhase.connected &&
           _pollTimer == null) {
@@ -5292,6 +5320,273 @@ class BleController extends Notifier<BleState> {
       final dev = BluetoothDevice.fromId(bike.id);
       unawaited(connect(dev, name: bike.name));
     }
+  }
+
+  // ==================== BLE FAST OTA TRANSPORT HOOKS ====================
+
+  /// Phiên hiện tại đã có session key hợp lệ cho Protected Read/Write hay chưa.
+  bool get hasActiveSessionKey => _sessionKey != null;
+
+  /// Các getter công khai phục vụ [BleControllerOtaTransport] (tránh đọc `state` `@protected` từ bên ngoài).
+  bool get isBleConnected => state.phase == BlePhase.connected;
+  bool get isOtaAuthenticated => state.isAuthorized && _sessionKey != null;
+  BikeModel get currentBikeModel => state.bikeModel;
+  String? get currentFirmwareVersion => state.firmwareVersion;
+  double get currentSpeedKmh => state.lastTelemetry?.speed ?? 0.0;
+  int? get currentBatterySocPct => state.lastTelemetry?.percent;
+
+  /// Xe có đang cắm sạc / nhận dòng sạc hay không (chặn OTA an toàn).
+  /// Kiểm tra cả `ChargerLogMsg.stage != 0` (Era PCU) và dòng điện dương > 0.5A khi đứng yên.
+  bool get isBikeCharging {
+    final tele = state.lastTelemetry;
+    if (tele?.charging != null && tele!.charging!.stage != 0) {
+      return true;
+    }
+    final speed = tele?.speed ?? 0.0;
+    if (speed < 0.5) {
+      if ((tele?.phase ?? 0.0) > 0.5) return true;
+      if ((state.lastBattery?.current ?? 0.0) > 0.5) return true;
+    }
+    return false;
+  }
+
+  /// Tạo adapter [OtaBleTransport] gắn trực tiếp vào controller hiện tại.
+  OtaBleTransport createOtaTransport() => BleControllerOtaTransport(this);
+
+  /// Tạm dừng toàn bộ poll nền trong lúc nạp Fast OTA để dành trọn băng thông BLE.
+  Future<void> pausePollingForOta() async {
+    _otaInProgress = true;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    BleLogger.instance.event('ota_polling_paused', {});
+  }
+
+  /// Khôi phục poll dashboard sau khi kết thúc (hoặc lỗi) phiên Fast OTA.
+  Future<void> resumePollingAfterOta() async {
+    _otaInProgress = false;
+    if (state.phase == BlePhase.connected &&
+        _dashChar != null &&
+        _pollTimer == null) {
+      _pollTimer = Timer.periodic(
+        Duration(milliseconds: Gatt.dashboardPollMs),
+        (_) => _pollDashboard(),
+      );
+    }
+    BleLogger.instance.event('ota_polling_resumed', {});
+  }
+
+  /// Yêu cầu mức ưu tiên kết nối BLE (`High` khi truyền OTA, `Balanced` khi kết thúc).
+  /// An toàn trên iOS / nền tảng không hỗ trợ (tự động bỏ qua không báo lỗi).
+  Future<void> requestOtaConnectionPriority(bool high) async {
+    final dev = _device;
+    if (dev == null || !dev.isConnected) return;
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _enqueueGatt(
+        () => dev.requestConnectionPriority(
+          connectionPriorityRequest: high
+              ? ConnectionPriority.high
+              : ConnectionPriority.balanced,
+        ),
+        timeout: const Duration(seconds: 4),
+      );
+      BleLogger.instance.event('ota_conn_priority', {'high': high});
+    } catch (e) {
+      BleLogger.instance.event('ota_conn_priority_skip', {
+        'high': high,
+        'error': '$e',
+      });
+    }
+  }
+
+  /// Đọc thông số bộ nhớ heap ECU từ `2c73e84e` (`MEMORY_INFO_UUID`, Protected Read 16B = 4×u32le).
+  Future<BikeMemoryInfo?> readMemoryInfo() async {
+    if (state.phase != BlePhase.connected || _sessionKey == null) return null;
+    final c = _findCharacteristic(Gatt.logBufferStatsChar);
+    if (c == null) return null;
+    try {
+      final raw = await _enqueueGatt(
+        () => c.read().timeout(const Duration(seconds: 4)),
+        timeout: const Duration(seconds: 5),
+      );
+      if (raw.length < 4 || _sessionKey == null) return null;
+      final dec = BikeSessionCrypto.decryptProtectedRead(
+        sessionKey: _sessionKey!,
+        characteristicUuid: Gatt.logBufferStatsChar,
+        response: raw,
+        expectedLength: 16,
+      );
+      final info = OtaCodec.parseMemoryInfo(dec);
+      BleLogger.instance.event('ota_memory_info', {
+        'total': info?.totalBytes,
+        'free': info?.freeBytes,
+        'min_free': info?.minFreeBytes,
+        'largest': info?.largestFreeBlockBytes,
+      });
+      return info;
+    } catch (e) {
+      BleLogger.instance.event('ota_memory_info_err', {'error': '$e'});
+      return null;
+    }
+  }
+
+  /// Đọc cờ stack BLE `e0b2b4b4` (`OTA_BLE_STACK_IS_NIMBLE`): plain Read -> `int32LE >= 1`.
+  Future<bool> readOtaStackIsNimble() async {
+    if (state.phase != BlePhase.connected) return false;
+    final c = _findCharacteristic(Gatt.otaStackNimbleChar);
+    if (c == null) return false;
+    try {
+      final raw = await _enqueueGatt(
+        () => c.read().timeout(const Duration(seconds: 4)),
+        timeout: const Duration(seconds: 5),
+      );
+      final isNimble = OtaCodec.parseStackIsNimbleBytes(raw);
+      BleLogger.instance.event('ota_stack_nimble', {
+        'is_nimble': isNimble,
+        'raw_hex': BleLogger.hex(raw, maxBytes: 8),
+      });
+      return isNimble;
+    } catch (e) {
+      BleLogger.instance.event('ota_stack_nimble_err', {'error': '$e'});
+      return false;
+    }
+  }
+
+  /// Đọc trạng thái `BLEOta->otaStatus` (plain Read -> `int32LE`, trả `0` nếu rỗng).
+  /// Timeout 25 giây để chịu được quá trình xóa flash VESC (tối đa 20s) hoặc CAN2 ACK (12s).
+  Future<int> readOtaStatus(String charUuid) async {
+    final c = _findCharacteristic(charUuid);
+    if (c == null) {
+      throw OtaException('Không tìm thấy characteristic OTA $charUuid trên xe.');
+    }
+    final raw = await _enqueueGatt(
+      () => c.read().timeout(const Duration(seconds: 25)),
+      timeout: const Duration(seconds: 26),
+    );
+    return OtaCodec.parseOtaStatusBytes(raw);
+  }
+
+  /// Ghi lệnh `START_OTA` dưới dạng **17-byte Protected Write**
+  /// `[u32le(writeCounter)]['START_OTA'][HMAC4]` qua `withoutResponse: true`, tăng `_writeCounter`.
+  Future<void> writeOtaStart(String charUuid) async {
+    final c = _findCharacteristic(charUuid);
+    if (c == null) {
+      throw OtaException('Không tìm thấy characteristic OTA $charUuid trên xe.');
+    }
+    final sk = _sessionKey;
+    if (sk == null) {
+      throw const OtaException(
+        'Chưa có khóa phiên BLE — không thể gửi lệnh START_OTA được bảo vệ.',
+      );
+    }
+    await _enqueueGatt(() async {
+      final cnt = _writeCounter;
+      final frame = BikeSessionCrypto.buildProtectedWrite(
+        sessionKey: sk,
+        counter: cnt,
+        characteristicUuid: charUuid,
+        data: utf8.encode(OtaCodec.startOtaCommand),
+      );
+      await c
+          .write(frame, withoutResponse: true)
+          .timeout(const Duration(seconds: 10));
+      _writeCounter++;
+      BleLogger.instance.event('ota_start_write', {
+        'char': charUuid,
+        'counter': cnt,
+        'len': frame.length,
+      });
+    }, timeout: const Duration(seconds: 12));
+  }
+
+  /// Ghi gói dữ liệu OTA thuần (`header 6B`, chunk DEFLATE `244B`, hoặc `'END_OTA'`) qua `withoutResponse: true`.
+  Future<void> writeOtaRawChunk(String charUuid, Uint8List data) async {
+    final c = _findCharacteristic(charUuid);
+    if (c == null) {
+      throw OtaException('Không tìm thấy characteristic OTA $charUuid trên xe.');
+    }
+    await _enqueueGatt(() async {
+      await c
+          .write(data, withoutResponse: true)
+          .timeout(const Duration(seconds: 10));
+    }, timeout: const Duration(seconds: 12));
+  }
+
+  /// Đọc bảng hash các bo mạch đang cài trên xe từ `73d50009` (Protected Read -> slots `0..3`).
+  Future<Map<int, String>> readBoardHashSlots() async {
+    if (state.phase != BlePhase.connected || _sessionKey == null) {
+      return OtaCodec.parseBoardManifest(state.boardManifest);
+    }
+    final c = _findCharacteristic(Gatt.boardManifestChar);
+    if (c == null) {
+      return OtaCodec.parseBoardManifest(state.boardManifest);
+    }
+    final raw = await _enqueueGatt(
+      () => c.read().timeout(const Duration(seconds: 4)),
+      timeout: const Duration(seconds: 5),
+    );
+    if (raw.length < 4 || _sessionKey == null) {
+      return OtaCodec.parseBoardManifest(state.boardManifest);
+    }
+    final dec = BikeSessionCrypto.decryptProtectedRead(
+      sessionKey: _sessionKey!,
+      characteristicUuid: Gatt.boardManifestChar,
+      response: raw,
+    );
+    final manifestStr = utf8
+        .decode(dec, allowMalformed: true)
+        .replaceAll('\x00', '')
+        .trim();
+    if (manifestStr.isNotEmpty) {
+      state = state.copyWith(boardManifest: manifestStr);
+    }
+    return OtaCodec.parseBoardManifest(manifestStr);
+  }
+
+  /// Đảm bảo kết nối BLE vẫn đang sống và đã xác thực (tối đa [maxAttempts] lần, cách nhau 1 giây).
+  Future<bool> ensureOtaAuthenticated({int maxAttempts = 40}) async {
+    if (state.phase == BlePhase.connected &&
+        state.isAuthorized &&
+        _sessionKey != null &&
+        (_device?.isConnected ?? false)) {
+      return true;
+    }
+    for (var attempt = 0; attempt < maxAttempts; attempt++) {
+      if (state.phase == BlePhase.connected &&
+          state.isAuthorized &&
+          _sessionKey != null &&
+          (_device?.isConnected ?? false)) {
+        return true;
+      }
+      try {
+        final dev = _device;
+        if (dev != null && !dev.isConnected) {
+          await _establish(dev, isBackgroundReconnect: true);
+        } else if (dev == null) {
+          await tryRestoreLastBike();
+        } else if (!state.isAuthorized || _sessionKey == null) {
+          await authenticateSession(
+            targetDevice: dev,
+            chars: state.characteristics,
+          );
+        }
+      } catch (e) {
+        BleLogger.instance.event('ota_reauth_retry', {
+          'attempt': attempt + 1,
+          'error': '$e',
+        });
+      }
+      if (state.phase == BlePhase.connected &&
+          state.isAuthorized &&
+          _sessionKey != null &&
+          (_device?.isConnected ?? false)) {
+        return true;
+      }
+      if (attempt + 1 < maxAttempts) {
+        await Future<void>.delayed(const Duration(seconds: 1));
+      }
+    }
+    return false;
   }
 }
 

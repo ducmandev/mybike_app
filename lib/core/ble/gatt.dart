@@ -15,7 +15,7 @@ class Gatt {
   /// Service thông tin & điều khiển xe (BLEInfo.cpp, ADVERTISED).
   static const infoService = 'd4905f67-8931-4faa-8c61-86ec7490f3c5';
 
-  /// Service OTA — FAST_OTA_SERVICE (chưa triển khai flash trong app).
+  /// Service OTA — FAST_OTA_SERVICE (5b6d1069, giao thức Fast OTA chính thức Dat Bike).
   static const otaService = '5b6d1069-a0bc-4875-ba5b-fdc94647d918';
 
   /// Service cấu hình vận hành (BLEBikeMasterConfig.cpp — ECE, SpeedLimit, Grab).
@@ -98,9 +98,28 @@ class Gatt {
 
   // ==================== CHARACTERISTICS (OTA Service 5b6d1069) ====================
 
-  static const otaChar1 = '68311857-4f93-4060-a42d-16da35a5843c';
-  static const otaChar2 = '07765f94-d850-4e87-a2cf-6bae5d9a0b67';
-  static const otaChar3 = '4244dedb-7b6b-4774-9525-d37fde1c67da';
+  /// OTA_BLE_STACK_IS_NIMBLE (e0b2b4b4) — Plain Read trả 4B int32 LE:
+  /// `>= 1` = NimBLE stack (batchSize 50 chunks), ngược lại Bluedroid (batchSize 5 chunks).
+  static const otaStackNimbleChar = 'e0b2b4b4-4b1e-4f3e-8f1e-6b3e4b4b4b4b';
+
+  /// MAINPCB / VCU FIRMWARE (68311857, boardId=1) — Local ESP32/ESP32-S3 (`mainPcb` & `vcu`).
+  /// Protected Write 17B cho `START_OTA`, plain `writeWithoutResponse` cho header/deflate/`END_OTA`,
+  /// plain Read trả 4B int32 LE `otaStatus` (`0=IDLE, 1=IN_PROGRESS, 2=START_FAIL, 3=END_FAIL, 4=WRITE_FAIL`).
+  static const otaMainFirmwareChar = '68311857-4f93-4060-a42d-16da35a5843c';
+
+  /// FRONT / LCD FIRMWARE (46a7b351, boardId=3) — Màn hình FrontPCB (LCD) qua CAN2.
+  static const otaFrontFirmwareChar = '46a7b351-9343-4774-a306-6b533899344a';
+
+  /// BMS FIRMWARE (07765f94, boardId=2) — Bo quản lý pin (BMS) qua CAN2.
+  static const otaBmsFirmwareChar = '07765f94-d850-4e87-a2cf-6bae5d9a0b67';
+
+  /// CONTROLLER / PCU FIRMWARE (4244dedb, boardId=4) — VESC Controller / PCU (heatshrink `.zip` gửi nguyên bản).
+  static const otaControllerFirmwareChar = '4244dedb-7b6b-4774-9525-d37fde1c67da';
+
+  // Legacy aliases giữ tương thích ngược với code/test cũ.
+  static const otaChar1 = otaMainFirmwareChar;
+  static const otaChar2 = otaBmsFirmwareChar;
+  static const otaChar3 = otaControllerFirmwareChar;
 
   // ==================== MASTER_CONFIG & BLE_INFO SETTINGS ====================
 
@@ -148,8 +167,10 @@ class Gatt {
   /// BOARDS_HASH_MANIFEST (73d50009 — BLEInfo): Protected Read-Only chuỗi hash các bo mạch.
   static const boardManifestChar = '73d50009-ed01-4bb1-bdc2-e89b725a91db';
 
-  /// LOG_BUFFER_STATS (2c73e84e — BLEInfo): Protected Read-Only 16B = 4×uint32 LE.
+  /// MEMORY_INFO_UUID / LOG_BUFFER_STATS (2c73e84e — BLEInfo):
+  /// Protected Read-Only 16B = 4×uint32 LE `[total, free, minFree, largestBlock]`.
   static const logBufferStatsChar = '2c73e84e-0150-4be2-928c-dee3e8e21b52';
+  static const memoryInfoChar = logBufferStatsChar;
 
   /// CHARGING_PROFILE (8a2b0d10 — Charging Service, Era E1/E2):
   /// Protected Read / Protected Write 1B RAW (0x00=Standard, 0x01=Fast, 0x02=Boost).
