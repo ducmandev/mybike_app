@@ -245,30 +245,6 @@ class TripRecord {
   }
 }
 
-/// Kết quả 1 thao tác lab (đọc/ghi) — trả về UI kèm đủ raw + decrypt + lỗi.
-class LabIoResult {
-  final String op; // read | write_plain | write_protected
-  final String uuid;
-  final bool ok;
-  final List<int> payload; // read: bytes xe trả · write: frame đã gửi
-  final List<int>? decrypted; // read protected: payload sau giải mã
-  final String? text; // utf8 của decrypted (hoặc raw nếu plain)
-  final String? parsed; // giải mã cấu trúc đặc thù (3x float VESC, 4x uint32 log buffer, ...)
-  final String? error;
-  final int elapsedMs;
-  const LabIoResult({
-    required this.op,
-    required this.uuid,
-    required this.ok,
-    this.payload = const [],
-    this.decrypted,
-    this.text,
-    this.parsed,
-    this.error,
-    this.elapsedMs = 0,
-  });
-}
-
 class BleState {
   final BlePhase phase;
   final BluetoothDevice? device;
@@ -298,17 +274,11 @@ class BleState {
   final int? rssi;
   final int? filteredRssi;
   final DateTime? lastTimeSynced;
-  final int findBikePattern; // 0: Tiêu chuẩn, 1: Nhịp đôi, 2: Báo động
-  final int recupLevel; // 0: Nhẹ, 1: Tiêu chuẩn, 2: Mạnh (One-pedal)
-  final int throttleResponse; // 0: Êm ái, 1: Tiêu chuẩn, 2: Thể thao
-  final int speedLimitMode; // 0: Không giới hạn, 1: 50 km/h, 2: 30 km/h
+  final int findBikePattern; // Chu kỳ lặp còi tìm xe (0: 1.5s, 1: 1.4s, 2: 1.0s)
   final String? frameSerial;
-  final int eceMode; // 0: Tắt, 1: Chuẩn, 2: Mạnh (firmware ECE_MODE)
-  final int grabMode; // 0: Cá nhân, 1-2: dịch vụ (firmware GRAB_MODE)
   final bool idlingTurnOff; // tự tắt khi đỗ (firmware IDLING_TURN_OFF)
-  final int distanceMode; // 0=Tắt, 1=Gần, 2=Vừa, 3=Xa hơn (firmware DISTANCE)
-  final int chargingProfile; // 0=Standard, 1=Fast, 2=Boost (firmware CHARGING)
-  final bool isLocked; // Khóa chống trộm / Immobilizer (char 7f13fe5c: kháng lực bánh)
+  final int chargingProfile; // 0=Standard, 1=Fast, 2=Boost (firmware CHARGING — chỉ dòng Era)
+  final bool isLocked; // Khóa chống trộm / Immobilizer (char eec8fd7f: pure toggle)
   final bool autoReconnect; // Tự động quét & kết nối lại xe khi mất sóng / mở app
   final bool continuousScan; // Chế độ quét liên tục không giới hạn số lần
   final int reconnectMaxAttempts; // Số lần thử quét/kết nối lại tối đa (mặc định 5)
@@ -318,14 +288,13 @@ class BleState {
   final double? vescCurrent; // từ 35a9b4f6 float[0] (A)
   final double? vescVoltage; // từ 35a9b4f6 float[1] (V)
   final double? vescDutyCycle; // từ 35a9b4f6 float[2] (0.0..1.0)
-  final int? fwSpeedLimitRaw; // u8 từ 0a19a49a
-  final int? distanceRawU16; // u16 LE từ 5d681587
-  final bool vescProgActive; // bool từ b0ca953d
+  final bool vescProgActive; // chỉ đọc (read-only) từ b0ca953d
   final List<SavedBike> savedBikes; // Danh sách xe trong nhà xe (Garage)
   final String? activeBikeId; // ID xe đang kích hoạt điều khiển
   final BikeModel bikeModel; // Model phân loại (Weaver, Quantum, Quantum S, Era)
-  final bool isLegacyAuth; // Cờ đang chạy luồng xác thực Legacy Auth (c75ebe03)
-  final String? firmwareVersion; // Phiên bản firmware (từ d1da175e, vd "1.14.0")
+  final bool isLegacyAuth; // Cờ đang chạy luồng xác thực Legacy Auth (4cb05df8)
+  final String? firmwareVersion; // Phiên bản firmware (đọc từ d1da175e, vd "1.15.0")
+  final String? pairingTokenOverride; // Pairing token tùy chỉnh cho firmware tương lai (1.16.0+)
 
   const BleState({
     required this.phase,
@@ -357,13 +326,7 @@ class BleState {
     this.filteredRssi,
     this.lastTimeSynced,
     this.findBikePattern = 0,
-    this.recupLevel = 1,
-    this.throttleResponse = 1,
-    this.speedLimitMode = 0,
-    this.eceMode = 0,
-    this.grabMode = 0,
     this.idlingTurnOff = false,
-    this.distanceMode = 0,
     this.chargingProfile = 0,
     this.isLocked = false,
     this.autoReconnect = true,
@@ -376,14 +339,13 @@ class BleState {
     this.vescCurrent,
     this.vescVoltage,
     this.vescDutyCycle,
-    this.fwSpeedLimitRaw,
-    this.distanceRawU16,
     this.vescProgActive = false,
     this.savedBikes = const [],
     this.activeBikeId,
     this.bikeModel = BikeModel.qtS1,
     this.isLegacyAuth = false,
     this.firmwareVersion,
+    this.pairingTokenOverride,
   });
 
   BleState copyWith({
@@ -417,13 +379,7 @@ class BleState {
     bool clearRssi = false,
     DateTime? lastTimeSynced,
     int? findBikePattern,
-    int? recupLevel,
-    int? throttleResponse,
-    int? speedLimitMode,
-    int? eceMode,
-    int? grabMode,
     bool? idlingTurnOff,
-    int? distanceMode,
     int? chargingProfile,
     bool? isLocked,
     bool? autoReconnect,
@@ -436,14 +392,14 @@ class BleState {
     double? vescCurrent,
     double? vescVoltage,
     double? vescDutyCycle,
-    int? fwSpeedLimitRaw,
-    int? distanceRawU16,
     bool? vescProgActive,
     List<SavedBike>? savedBikes,
     String? activeBikeId,
     BikeModel? bikeModel,
     bool? isLegacyAuth,
     String? firmwareVersion,
+    String? pairingTokenOverride,
+    bool clearPairingTokenOverride = false,
   }) =>
       BleState(
         phase: phase ?? this.phase,
@@ -475,13 +431,7 @@ class BleState {
         filteredRssi: clearRssi ? null : (filteredRssi ?? this.filteredRssi),
         lastTimeSynced: lastTimeSynced ?? this.lastTimeSynced,
         findBikePattern: findBikePattern ?? this.findBikePattern,
-        recupLevel: recupLevel ?? this.recupLevel,
-        throttleResponse: throttleResponse ?? this.throttleResponse,
-        speedLimitMode: speedLimitMode ?? this.speedLimitMode,
-        eceMode: eceMode ?? this.eceMode,
-        grabMode: grabMode ?? this.grabMode,
         idlingTurnOff: idlingTurnOff ?? this.idlingTurnOff,
-        distanceMode: distanceMode ?? this.distanceMode,
         chargingProfile: chargingProfile ?? this.chargingProfile,
         isLocked: isLocked ?? this.isLocked,
         autoReconnect: autoReconnect ?? this.autoReconnect,
@@ -494,14 +444,15 @@ class BleState {
         vescCurrent: vescCurrent ?? this.vescCurrent,
         vescVoltage: vescVoltage ?? this.vescVoltage,
         vescDutyCycle: vescDutyCycle ?? this.vescDutyCycle,
-        fwSpeedLimitRaw: fwSpeedLimitRaw ?? this.fwSpeedLimitRaw,
-        distanceRawU16: distanceRawU16 ?? this.distanceRawU16,
         vescProgActive: vescProgActive ?? this.vescProgActive,
         savedBikes: savedBikes ?? this.savedBikes,
         activeBikeId: activeBikeId ?? this.activeBikeId,
         bikeModel: bikeModel ?? this.bikeModel,
         isLegacyAuth: isLegacyAuth ?? this.isLegacyAuth,
         firmwareVersion: firmwareVersion ?? this.firmwareVersion,
+        pairingTokenOverride: clearPairingTokenOverride
+            ? null
+            : (pairingTokenOverride ?? this.pairingTokenOverride),
       );
 
   /// Tạo state kết nối mới nhưng GIỮ NGUYÊN toàn bộ cài đặt & lịch sử người dùng
@@ -531,13 +482,7 @@ class BleState {
         autoLockDistance: autoLockDistance,
         antiForgetDistance: antiForgetDistance,
         findBikePattern: findBikePattern,
-        recupLevel: recupLevel,
-        throttleResponse: throttleResponse,
-        speedLimitMode: speedLimitMode,
-        eceMode: eceMode,
-        grabMode: grabMode,
         idlingTurnOff: idlingTurnOff,
-        distanceMode: distanceMode,
         chargingProfile: chargingProfile,
         autoReconnect: autoReconnect,
         continuousScan: continuousScan,
@@ -545,12 +490,12 @@ class BleState {
         reconnectIntervalSeconds: reconnectIntervalSeconds,
         savedBikes: savedBikes,
         activeBikeId: activeBikeId,
+        pairingTokenOverride: pairingTokenOverride,
       );
 }
 
 class BleController extends Notifier<BleState> {
   static const _kLastBikeId = 'last_bike_id';
-  static const _kBikePassword = 'bike_password'; // password đã self-register
   static const _kLastBikeName = 'last_bike_name';
   static const _backoff = [2, 4, 8, 16, 30]; // giây
 
@@ -559,6 +504,7 @@ class BleController extends Notifier<BleState> {
   Timer? _reconnectTimer;
   Timer? _pollTimer;
   bool _pollBusy = false;
+  bool _authInProgress = false;
   bool _pendingForceRssiRead = false;
   bool _radarScreenActive = false;
   BluetoothCharacteristic? _dashChar;
@@ -573,15 +519,6 @@ class BleController extends Notifier<BleState> {
   int _dashboardFailStreak = 0;
   int _plainLogCount = 0;
 
-  // Keepalive — chu trình 1,2s của app gốc (log vendor 13/10):
-  //   WRITE 16B auth response -> WRITE 12B password -> READ nonce moi.
-  // Giu session song KHONG can the NFC + re-derive sessionKey moi chu ky
-  // (firmware derive lai + reset writeCounter tai moi auth write hop le).
-  Timer? _keepaliveTimer;
-  Uint8List? _lastAuthNonce15;
-  String _activePassword = '';
-  int _keepaliveCount = 0;
-  bool _keepaliveBusy = false;
   bool _establishBusy = false; // mutex: 1 handshake/lúc — chống double-flow
   bool _restoreBusy = false; // mutex: 1 restore/lúc — chống khởi động song song
   final BleCommandQueue _commandQueue = BleCommandQueue(
@@ -593,12 +530,6 @@ class BleController extends Notifier<BleState> {
       _isCommandBusy || _commandQueue.hasPendingUserCommand;
   DateTime? _lastCommandCompletedAt; // mốc hoàn tất lệnh trước (cooldown bus CAN/BMS)
 
-  /// KEEPALIVE TẮT MẶC ĐỊNH (2026-10-20): bản log 13h49 giữ được session
-  /// khi tháo thẻ CHỈ với poll dashboard 700ms — không cần chu trình auth
-  /// 1,2s. Keepalive (thêm ở bản e+) là nghi phạm làm đứt link: nếu trả lời
-  /// nonce cũ (do lần đọc nào đó xoay nonce) xe coi là vi phạm bảo mật.
-  /// Bật lại = true nếu cần thử nghiệm.
-  static const enableKeepalive = false;
   bool _recoveryDisconnect = false; // disconnect trong recovery: ĐỪNG đóng logger
   Uint8List? _sessionKey;
   int _writeCounter = 0;
@@ -621,13 +552,7 @@ class BleController extends Notifier<BleState> {
   static const _kAutoLockDistance = 'auto_lock_distance';
   static const _kAntiForgetDistance = 'anti_forget_distance';
   static const _kFindBikePattern = 'find_bike_pattern';
-  static const _kRecupLevel = 'recup_level';
-  static const _kThrottleResponse = 'throttle_response';
-  static const _kSpeedLimitMode = 'speed_limit_mode';
-  static const _kEceMode = 'fw_ece_mode';
-  static const _kGrabMode = 'fw_grab_mode';
   static const _kIdlingTurnOff = 'fw_idling_turn_off';
-  static const _kDistanceMode = 'fw_distance_mode';
   static const _kChargingProfile = 'fw_charging_profile';
   static const _kUserName = 'user_profile_name';
 
@@ -762,13 +687,7 @@ class BleController extends Notifier<BleState> {
     final autoLockDist = prefs.getInt(_kAutoLockDistance) ?? 1;
     final antiForgetDist = prefs.getInt(_kAntiForgetDistance) ?? 1;
     final findBikePat = prefs.getInt(_kFindBikePattern) ?? 0;
-    final recup = prefs.getInt(_kRecupLevel) ?? 1;
-    final throttle = prefs.getInt(_kThrottleResponse) ?? 1;
-    final speedLimit = prefs.getInt(_kSpeedLimitMode) ?? 0;
-    final eceM = prefs.getInt(_kEceMode) ?? 0;
-    final grabM = prefs.getInt(_kGrabMode) ?? 0;
     final idlingOff = prefs.getBool(_kIdlingTurnOff) ?? false;
-    final distM = prefs.getInt(_kDistanceMode) ?? 0;
     final chargeP = prefs.getInt(_kChargingProfile) ?? 0;
     final savedUserName = prefs.getString(_kUserName);
     final autoReconn = prefs.getBool(_kAutoReconnect) ?? true;
@@ -777,19 +696,33 @@ class BleController extends Notifier<BleState> {
     final reconnInterval = prefs.getInt(_kReconnectIntervalSeconds) ?? 5;
 
     final savedBikes = await VehicleStorageService.instance.loadSavedBikes();
+    final tokenOverride =
+        await VehicleStorageService.instance.getPairingTokenOverride();
     String? activeId = savedId;
     String? activeName = savedName;
+    SavedBike? activeBike;
 
     if (savedBikes.isNotEmpty) {
       final defaultBike = savedBikes.firstWhere((b) => b.isDefault, orElse: () => savedBikes.first);
       if (activeId == null || !savedBikes.any((b) => b.id.toLowerCase() == activeId!.toLowerCase())) {
         activeId = defaultBike.id;
         activeName = defaultBike.name;
+        activeBike = defaultBike;
       } else {
-        final currentBike = savedBikes.firstWhere((b) => b.id.toLowerCase() == activeId!.toLowerCase());
-        activeName = currentBike.name;
+        activeBike = savedBikes.firstWhere((b) => b.id.toLowerCase() == activeId!.toLowerCase());
+        activeName = activeBike.name;
       }
     }
+
+    final resolvedModel = activeBike != null
+        ? BikeModel.resolve(
+            modelString: activeBike.model,
+            vinOrSerial: activeBike.frameSerial,
+            deviceName: activeBike.originalAdvName ?? activeBike.name,
+          )
+        : (activeName != null
+            ? BikeModel.resolve(deviceName: activeName)
+            : state.bikeModel);
 
     final loadedHistory = await TripStorageService.instance.loadAllTrips();
 
@@ -797,6 +730,7 @@ class BleController extends Notifier<BleState> {
       savedBikes: savedBikes,
       activeBikeId: activeId,
       bikeName: activeName ?? ((savedId != null && savedName != null) ? savedName : (savedId == null ? null : state.bikeName)),
+      bikeModel: resolvedModel,
       userName: savedUserName,
       tripHistory: loadedHistory,
       autoLockWalkAway: autoLock,
@@ -810,18 +744,13 @@ class BleController extends Notifier<BleState> {
       autoLockDistance: autoLockDist,
       antiForgetDistance: antiForgetDist,
       findBikePattern: findBikePat,
-      recupLevel: recup,
-      throttleResponse: throttle,
-      speedLimitMode: speedLimit,
-      eceMode: eceM,
-      grabMode: grabM,
       idlingTurnOff: idlingOff,
-      distanceMode: distM,
       chargingProfile: chargeP,
       autoReconnect: autoReconn,
       continuousScan: contScan,
       reconnectMaxAttempts: reconnMax,
       reconnectIntervalSeconds: reconnInterval,
+      pairingTokenOverride: tokenOverride,
     );
     // Đọc bộ đệm phiên dở dang (nếu app từng bị kill giữa chừng) vào vùng chờ đối chiếu ODO
     // TRƯỚC KHI auto-reconnect kết nối với xe (chặn rò rỉ cache GPS cũ vào ODO mới).
@@ -1329,44 +1258,27 @@ class BleController extends Notifier<BleState> {
   @visibleForTesting
   DateTime? get bikeOffSinceForTesting => _bikeOffSince;
 
+  /// Pairing token tùy chỉnh (cho firmware tương lai 1.16.0+) lưu trong Secure Storage.
+  String? get pairingTokenOverride => state.pairingTokenOverride;
+
+  /// Lưu hoặc xóa pairing token tùy chỉnh (truyền `null` hoặc chuỗi rỗng để dùng bảng mặc định theo firmware).
+  Future<void> setPairingTokenOverride(String? token) async {
+    final trimmed = token?.trim();
+    final effective = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    await VehicleStorageService.instance.setPairingTokenOverride(effective);
+    state = state.copyWith(
+      pairingTokenOverride: effective,
+      clearPairingTokenOverride: effective == null,
+    );
+    BleLogger.instance.event('pairing_token_override_updated', {
+      'has_override': effective != null,
+    });
+  }
+
   Future<void> setFindBikePattern(int val) async {
     final prefs = await _prefs;
     await prefs.setInt(_kFindBikePattern, val);
     state = state.copyWith(findBikePattern: val);
-  }
-
-  /// Lưu hồ sơ mức phanh tái sinh RECUP cá nhân trên ứng dụng.
-  /// LƯU Ý: Firmware v1.14.0 hiện tại chưa hỗ trợ ghi cấu hình RECUP qua BLE xuống xe.
-  Future<void> setRecupLevel(int val) async {
-    final prefs = await _prefs;
-    await prefs.setInt(_kRecupLevel, val);
-    state = state.copyWith(recupLevel: val);
-    BleLogger.instance.event('driver_profile_recup_set_local', {'level': val});
-  }
-
-  /// Lưu hồ sơ độ nhạy tay ga cá nhân trên ứng dụng.
-  /// LƯU Ý: Firmware v1.14.0 hiện tại chưa hỗ trợ ghi cấu hình bướm ga qua BLE xuống xe.
-  Future<void> setThrottleResponse(int val) async {
-    final prefs = await _prefs;
-    await prefs.setInt(_kThrottleResponse, val);
-    state = state.copyWith(throttleResponse: val);
-    BleLogger.instance.event('driver_profile_throttle_set_local', {'response': val});
-  }
-
-  /// Lưu hồ sơ giới hạn tốc độ khuyến nghị cá nhân trên ứng dụng.
-  /// CẢNH BÁO: Firmware v1.14.0 KHÔNG hỗ trợ khóa tốc độ xe từ Bluetooth!
-  /// Cài đặt này chỉ mang tính tham khảo trên giao diện và KHÔNG hãm tốc độ thực tế của xe.
-  /// Cache local cho UI (ghi thật xuống xe = setFwEceMode).
-  Future<void> setEceMode(int val) async {
-    final prefs = await _prefs;
-    await prefs.setInt(_kEceMode, val);
-    state = state.copyWith(eceMode: val);
-  }
-
-  Future<void> setGrabMode(int val) async {
-    final prefs = await _prefs;
-    await prefs.setInt(_kGrabMode, val);
-    state = state.copyWith(grabMode: val);
   }
 
   Future<void> setIdlingTurnOff(bool val) async {
@@ -1375,24 +1287,30 @@ class BleController extends Notifier<BleState> {
     state = state.copyWith(idlingTurnOff: val);
   }
 
-  Future<void> setChargingProfile(int val) async {
+  /// Chọn cấu hình sạc (0=Standard, 1=Fast, 2=Boost) — CHỈ hỗ trợ phần cứng dòng Era (E1/E2).
+  /// Firmware handler `8a2b0d10` nhận 1 byte RAW (`0x00`/`0x01`/`0x02`), KHÔNG phải ASCII.
+  Future<String> setChargingProfile(int profile) async {
+    if (!state.bikeModel.supportsChargingProfile) {
+      return 'Dòng xe ${state.bikeModel.displayName} không hỗ trợ chọn cấu hình sạc '
+          '(chỉ hỗ trợ dòng Era E1/E2 có bộ sạc thông minh ChargerOp).';
+    }
+    final clamped = profile.clamp(0, 2);
     final prefs = await _prefs;
-    await prefs.setInt(_kChargingProfile, val);
-    state = state.copyWith(chargingProfile: val);
+    await prefs.setInt(_kChargingProfile, clamped);
+    state = state.copyWith(chargingProfile: clamped);
+    if (state.phase != BlePhase.connected || !state.isAuthorized) {
+      return '⚠️ Xe chưa kết nối BLE. Đã lưu cấu hình sạc trên ứng dụng.';
+    }
+    return _writeSetting(
+      Gatt.chargingProfileChar,
+      [clamped],
+      'profile sạc',
+    );
   }
 
-  Future<void> setDistanceMode(int val) async {
-    final prefs = await _prefs;
-    await prefs.setInt(_kDistanceMode, val);
-    state = state.copyWith(distanceMode: val);
-  }
-
-  Future<void> setSpeedLimitMode(int val) async {
-    final prefs = await _prefs;
-    await prefs.setInt(_kSpeedLimitMode, val);
-    state = state.copyWith(speedLimitMode: val);
-    BleLogger.instance.event('driver_profile_speed_mode_set_local', {'mode': val});
-  }
+  /// Alias tương thích ngược tới [setChargingProfile].
+  Future<String> setFwChargingProfile(int profile) =>
+      setChargingProfile(profile);
 
   // ------------------------------------------------------------------
   // GATT Command Queue & Expected Length Table (Phase 1 normalization)
@@ -1454,15 +1372,16 @@ class BleController extends Notifier<BleState> {
     );
   }
 
-  /// Bảng expectedLength chuẩn theo Ghidra RE2 để cắt Stale-Tail buffer
+  /// Bảng expectedLength chuẩn theo binary firmware để cắt NimBLE Stale-Tail buffer
   static int? expectedLengthForUuid(String uuid) {
     final clean = uuid.replaceAll('-', '').toLowerCase();
-    if (clean.startsWith('6d2eb205')) return 41; // dashboard
+    if (clean.startsWith('6d2eb205')) return 41; // dashboard struct
     if (clean.startsWith('018e6a6f')) return 108; // bikeLog identity
     if (clean.startsWith('84c7be0b')) return 207; // batteryLog
     if (clean.startsWith('2c73e84e')) return 16;  // logBufferStats (4x uint32 LE)
     if (clean.startsWith('35a9b4f6')) return 12;  // vescSnapshot (3x float32 LE)
     if (clean.startsWith('4cb05df8')) return 12;  // legacyAppAuth
+    if (clean.startsWith('eec8fd7f')) return 2;   // lockBike (uint16 LE)
     if (clean.startsWith('5d681587')) return 2;   // distance (uint16 LE)
     if (clean.startsWith('c75ebe03')) return 2;   // addCard
     if (clean.startsWith('0a19a49a') ||
@@ -1604,87 +1523,23 @@ class BleController extends Notifier<BleState> {
     }, tag: 'WriteSetting_$label', isAutomation: isAutomation);
   }
 
-  /// Giới hạn tốc độ an toàn (60 km/h) — cơ chế chuỗi ngầm tự động (ECE Gateway Sequence).
-  ///
-  /// NGUYÊN LÝ FIRMWARE:
-  /// - ECE là "CỔNG" cấu hình: muốn cấu hình giới hạn tốc độ thì ECE bắt buộc phải mở (= 1).
-  /// - Khi ECE đang mở (= 1), firmware xe sẽ KHÓA các tính năng khác: không cho bật/tắt đèn, không cho chuyển mode lái D/S.
-  /// - Nhưng khi đóng ECE lại (= 0), controller xe (VESC) vẫn GIỮ trần giới hạn tốc độ đã thiết lập trong RAM!
-  ///
-  /// QUY TRÌNH BẬT TỰ ĐỘNG CHẠY NGẦM (on == true):
-  /// 1. Mở cổng ECE: Ghi eceModeChar = '1'
-  /// 2. Ghi giới hạn tốc độ: Ghi speedLimitChar = '1' (60 km/h)
-  /// 3. Đóng cổng ECE: Ghi eceModeChar = '0' (trả về mặc định để đèn và chuyển mode lái hoạt động bình thường)
-  ///
-  /// QUY TRÌNH TẮT TỰ ĐỘNG CHẠY NGẦM (on == false):
-  /// 1. Mở cổng ECE: Ghi eceModeChar = '1'
-  /// 2. Trả giới hạn tốc độ về mặc định (Full Power): Ghi speedLimitChar = '0'
-  /// 3. Đóng cổng ECE: Ghi eceModeChar = '0'
-  Future<String> setSafeSpeedLimit60(bool on) async {
-    if (state.phase != BlePhase.connected) {
-      state = state.copyWith(
-        speedLimitMode: on ? 1 : 0,
-        eceMode: on ? 1 : 0,
-        fwSpeedLimitRaw: on ? 1 : 0,
-      );
-      if (on) {
-        return '⚠️ Xe chưa kết nối. Đã lưu cấu hình giới hạn tốc độ 60 km/h trên ứng dụng.';
-      } else {
-        return '⚠️ Xe chưa kết nối. Đã lưu cấu hình tắt giới hạn (Full Power) trên ứng dụng.\nLƯU Ý: Cần khởi động lại xe (power-cycle) để VESC xóa trần trong RAM.';
-      }
+  /// Xác định trạng thái khóa chống trộm hiện tại từ telemetry thực tế (ưu tiên `BikeState.lock`).
+  bool _isCurrentlyImmobilizerLocked() {
+    final tele = state.lastTelemetry;
+    if (tele != null) {
+      if (tele.state == BikeState.lock) return true;
+      if (tele.state != BikeState.off) return false;
     }
-
-    try {
-      // BƯỚC 1: Mở cổng ECE để firmware cho phép ghi cấu hình giới hạn tốc độ
-      final msgOpenEce = await _writeSetting(Gatt.eceModeChar, [0x31], 'mở cổng ECE');
-      await Future.delayed(const Duration(milliseconds: 60));
-
-      // BƯỚC 2: Ghi giá trị giới hạn tốc độ ('1' = 60 km/h, '0' = Full Power mặc định)
-      final msgSpeed = await _writeSetting(
-        Gatt.speedLimitChar,
-        [on ? 0x31 : 0x30],
-        on ? 'bật giới hạn 60 km/h' : 'tắt giới hạn tốc độ (Full Power)',
-      );
-      await Future.delayed(const Duration(milliseconds: 60));
-
-      // BƯỚC 3: Đóng cổng ECE lại về '0' để giải phóng đèn và chuyển mode lái hoạt động bình thường
-      final msgCloseEce = await _writeSetting(Gatt.eceModeChar, [0x30], 'đóng cổng ECE');
-
-      // Cập nhật trạng thái ứng dụng:
-      // speedLimitMode = on (1 hoặc 0), eceMode = 0 (luôn đóng để xe hoạt động bình thường)
-      state = state.copyWith(
-        speedLimitMode: on ? 1 : 0,
-        eceMode: 0,
-        fwSpeedLimitRaw: on ? 1 : 0,
-      );
-
-      BleLogger.instance.event('speed_limit_sequence_completed', {
-        'target_on': on,
-        'speed_raw': on ? 1 : 0,
-        'ece_restored': 0,
-      });
-
-      if (on) {
-        return '⚡ Đã kích hoạt Giới hạn tốc độ 60 km/h thành công!\n'
-            '🔒 Quy trình ngầm: Mở ECE → Ghi giới hạn 60 km/h → Đóng ECE.\n'
-            '✅ Cổng ECE đã tự động đóng: Bạn vẫn có thể chuyển chế độ lái (D/S) và sử dụng đèn bình thường.\n$msgOpenEce\n$msgSpeed\n$msgCloseEce';
-      } else {
-        return '🔓 Đã tắt giới hạn tốc độ (trả về Full Power) thành công!\n'
-            '🔒 Quy trình ngầm: Mở ECE → Ghi Limit 0 (mặc định) → Đóng ECE.\n'
-            '💡 Nếu xe chưa nhả tốc độ ngay, bạn chỉ cần tắt máy xe rồi bật lại để bộ điều tốc giải phóng trần tốc độ khỏi RAM.\n$msgOpenEce\n$msgSpeed\n$msgCloseEce';
-      }
-    } catch (e) {
-      BleLogger.instance.event('speed_limit_sequence_error', {'error': '$e'});
-      return '❌ Lỗi thực hiện quy trình cài đặt tốc độ: $e';
-    }
+    return state.isLocked;
   }
 
-  /// KHÓA AN TOÀN (ARM) — char eec8fd7f (LAB 23/10 đêm xác minh thực tế):
-  /// protected '1' = khóa an toàn: xe khóa, BẮT BUỘC quẹt thẻ NFC mới kết nối
-  /// lại được, còi hú khi đá chống; '0' = mở khóa. (Nhãn cũ "immobilizer qua
-  /// 7f13fe5c" SAI — 7f13fe5c thực chất là char bật/tắt nguồn động, xem
-  /// _sendPowerCommand; LAB ghi nhận "xe tắt bật đúng, không hành động khác".)
-  Future<String> setImmobilizer(
+  /// KHÓA / MỞ KHÓA CHỐNG TRỘM ĐIỆN TỬ (Immobilizer — char `eec8fd7f`).
+  ///
+  /// QUAN TRỌNG (xác minh trên binary v1.14 & v1.15):
+  /// - Handler firmware `eec8fd7f` là **PURE TOGGLE** (`toggleLockState()`, bỏ qua nội dung payload).
+  /// - Không hỗ trợ dòng Weaver (`W200`, `W200B`, `W++`).
+  /// - Phải kiểm tra `telemetry.state == BikeState.lock` TRƯỚC khi gửi để tránh đảo ngược trạng thái!
+  Future<String> setImmobilizerLocked(
     bool lock, {
     bool isAutomation = false,
     bool rearmWalkUpAfter = false,
@@ -1693,7 +1548,7 @@ class BleController extends Notifier<BleState> {
     if (lock && spd > 0.5) {
       return '⚠️ CẢNH BÁO: Không thể khóa khi xe đang di chuyển (${spd.toStringAsFixed(1)} km/h)!';
     }
-    if (lock && !state.bikeModel.supportsImmobilizerLock) {
+    if (!state.bikeModel.supportsImmobilizerLock) {
       return 'Dòng xe ${state.bikeModel.displayName} không hỗ trợ khóa chống trộm điện tử.';
     }
     if (state.phase != BlePhase.connected) {
@@ -1705,10 +1560,20 @@ class BleController extends Notifier<BleState> {
       state = state.copyWith(isLocked: lock);
       return '⚠️ Xe chưa kết nối BLE. Đã đổi trạng thái trên giao diện.';
     }
+
+    // Vì eec8fd7f là PURE TOGGLE, tuyệt đối không gửi lại nếu xe đã ở đúng trạng thái mong muốn!
+    final currentlyLocked = _isCurrentlyImmobilizerLocked();
+    if (currentlyLocked == lock) {
+      state = state.copyWith(isLocked: lock);
+      return lock
+          ? 'Xe đã đang ở trạng thái khóa an toàn.'
+          : 'Xe đã ở trạng thái mở khóa sẵn sàng.';
+    }
+
     final msg = await _writeSetting(
       Gatt.powerProtectedChar,
       [lock ? 0x31 : 0x30],
-      lock ? 'khóa an toàn (cần thẻ NFC để mở)' : 'mở khóa an toàn',
+      lock ? 'khóa an toàn chống trộm' : 'mở khóa an toàn',
       isAutomation: isAutomation,
     );
     if (!msg.startsWith('Đã ghi')) {
@@ -1727,7 +1592,6 @@ class BleController extends Notifier<BleState> {
       _openedByWalkUp = false;
       _walkUpOpenedAt = null;
       if (rearmWalkUpAfter) {
-        // Cho phép Walk-Up mở lại ngay nếu user quay trở lại gần xe trước khi BLE rớt
         _walkUpConsumed = false;
         _walkUpTriggered = false;
         _rearmFarCounter = 0;
@@ -1743,63 +1607,38 @@ class BleController extends Notifier<BleState> {
           endTimeOverride: _bikeOffSince ?? _lastActiveRideAt,
         ),
       );
-      return '$msg\n🔒 Xe đang KHÓA AN TOÀN: cần QUẸT THẺ NFC lên xe để mở/kết nối '
-          'lại. Còi sẽ hú khi có người động vào xe (đá chống).';
+      return '$msg\n🔒 Xe đang KHÓA AN TOÀN: cần QUẸT THẺ NFC hoặc mở khóa qua ứng dụng để tiếp tục sử dụng.';
     }
     return msg;
   }
 
-  /// ⚠️ CẢNH BÁO AN TOÀN (RE2 verified — onWriteVescProgamming @0x4015565c):
-  /// Char b0ca953d KHÔNG PHẢI công tắc đèn xe! Handler trong firmware thực hiện
-  /// PURE TOGGLE (`cfg+0x62 = bVar1 ^ 1`, bỏ qua toàn bộ nội dung payload) để
-  /// bật/tắt chế độ nạp VESC (Dev Mode), làm NGỪNG vescPollTask (@0x400db6b0)
-  /// và canCheckConnectionTask (@0x400d5b02) (khiến IM=0 và đèn tắt như hệ quả phụ).
-  /// Đã khóa hàm setBikeLights để tránh ngắt điều khiển VESC khi xe đang chạy.
-  Future<String> setBikeLights(bool on) async {
-    BleLogger.instance.event('bike_lights_blocked_safety', {
-      'requested': on,
-      'reason': 'b0ca953d is onWriteVescProgamming XOR toggle, not a light switch',
-    });
-    return '⚠️ Đã chặn an toàn: Cổng b0ca953d thực chất là công tắc đảo bit '
-        'Chế độ nạp VESC (onWriteVescProgamming @0x4015565c), làm ngắt task poll VESC '
-        '(IM = 0) chứ không phải công tắc đèn độc lập. Chỉ dùng trong Firmware Lab khi xe đứng yên.';
+  /// Đảo trạng thái khóa chống trộm điện tử (kiểm tra `supportsImmobilizerLock` + `BikeState.lock` trước khi gửi).
+  Future<String> toggleImmobilizerLock({bool isAutomation = false}) async {
+    if (!state.bikeModel.supportsImmobilizerLock) {
+      return 'Dòng xe ${state.bikeModel.displayName} không hỗ trợ khóa chống trộm điện tử.';
+    }
+    final currentlyLocked = _isCurrentlyImmobilizerLocked();
+    if (currentlyLocked) {
+      return unlockBike(isAutomation: isAutomation);
+    }
+    return lockBike(isAutomation: isAutomation);
   }
 
-  /// Đọc trạng thái khóa — KHÔNG dùng BLE nữa: 7f13fe5c trả echo bật/tắt
-  /// NGUỒN (LAB 23/10 đêm), còn eec8fd7f trả "00 00" chưa rõ nghĩa. Trạng
-  /// thái khóa theo dõi app-side (đặt khi bấm khóa/mở).
-  Future<bool?> readLockStatus() async => null;
-
-  /// Giới hạn tốc độ đơn lẻ — firmware 1.14.0 parse BOOLEAN (disasm onWriteSpeedLimit
-  /// @0x40153d50: payload[0]-'1'==0 ? 1 : 0). '2'/'3' bị hiểu là TẮT.
-  /// Read trả raw u8 (NVS 'speed-limit', default 1).
-  Future<String> setFwSpeedLimit(bool on) =>
-      _writeSetting(Gatt.speedLimitChar, [on ? 0x31 : 0x30], 'giới hạn tốc độ');
-
-  /// Chế độ ECE — BOOLEAN '0'/'1' (disasm onWriteEceMode @0x40153bd0).
-  Future<String> setFwEceMode(bool on) =>
-      _writeSetting(Gatt.eceModeChar, [on ? 0x31 : 0x30], 'chế độ ECE');
-
-  /// Chế độ Grab — BOOLEAN '0'/'1' (disasm onWriteGrabMode @0x40153e30).
-  Future<String> setFwGrabMode(bool on) =>
-      _writeSetting(Gatt.grabModeChar, [on ? 0x31 : 0x30], 'chế độ Grab');
+  /// Alias tương thích ngược tới [setImmobilizerLocked].
+  Future<String> setImmobilizer(
+    bool lock, {
+    bool isAutomation = false,
+    bool rearmWalkUpAfter = false,
+  }) =>
+      setImmobilizerLocked(
+        lock,
+        isAutomation: isAutomation,
+        rearmWalkUpAfter: rearmWalkUpAfter,
+      );
 
   /// Tự tắt xe khi đỗ — '1' bật / '0' tắt.
   Future<String> setFwIdlingTurnOff(bool on) =>
       _writeSetting(Gatt.idlingTurnOffChar, [on ? 0x31 : 0x30], 'tự tắt khi đỗ');
-
-  /// Tự bật/tắt theo khoảng cách BLE — XE TỰ xử lý. Handler onWriteDistance
-  /// @0x401552cc cũng parse BOOLEAN '0'/'1'; char lưu u16 (NVS 'distance',
-  /// default 8 — đơn vị chưa rõ, đang hiển thị giá trị thô).
-  Future<String> setFwDistanceMode(bool on) =>
-      _writeSetting(Gatt.distanceChar, [on ? 0x31 : 0x30], 'khoảng cách tự bật/tắt');
-
-  /// Chọn profile sạc — 0=Standard, 1=Fast, 2=Boost.
-  /// Ghidra-verified 23/10 (handler 0x40154240): parse RAW BYTE payload[0]
-  /// (l8ui → s8i obj+2 → putUChar 'charging'/'defaultProfile'), có nhánh
-  /// riêng cho giá trị 2 — KHÔNG phải ASCII '0'/'1'/'2' như setting khác!
-  Future<String> setFwChargingProfile(int profile) =>
-      _writeSetting(Gatt.chargingProfileChar, [profile.clamp(0, 2)], 'profile sạc');
 
   /// Bắt đầu đăng ký thẻ NFC mới — user quẹt thẻ vào xe trong ~10s
   /// (firmware RfidCardManager: "Adding new card...").
@@ -1816,16 +1655,12 @@ class BleController extends Notifier<BleState> {
   Future<String> factoryResetBle() =>
       _writeSetting(Gatt.resetBleChar, [0x31], 'factory reset BLE');
 
-  /// (setFwBikeName đã chuyển xuống dưới — ghi qua char 88c30d2c setName
-  /// thật; char bikeNameChar 460a5bc5 chỉ là echo, KHÔNG lưu.)
-
-  /// Đọc giá trị hiện tại của 1 char setting (protected-decrypt).
-  /// Trả về bytes decrypt (rỗng nếu không đọc/decrypt được). Log đầy đủ
-  /// dec_hex để bắt anomaly decrypt runtime (23/10: decrypt in-app của
-  /// vài char không ra kết quả dù key đúng — cần so sánh với offline).
+  /// Đọc giá trị hiện tại của 1 char setting (protected-decrypt + cắt stale-tail theo expectedLength).
   Future<Uint8List> readFwSettingRaw(String uuid, String label) async {
     final empty = Uint8List(0);
-    if (state.phase != BlePhase.connected || _hasPendingUserCommand) return empty;
+    if (state.phase != BlePhase.connected || _hasPendingUserCommand || _authInProgress) {
+      return empty;
+    }
     final c = _findCharacteristic(uuid);
     if (c == null) return empty;
     try {
@@ -1857,40 +1692,24 @@ class BleController extends Notifier<BleState> {
     }
   }
 
-  /// Đồng bộ toàn bộ settings thật từ xe về BleState (gọi khi mở màn hình
-  /// settings / sau khi kết nối). Giá trị raw u8/u16 — map 0/1 sang bool.
+  /// Đồng bộ settings thật từ xe về BleState (CHỈ đọc những đặc tính đã xác minh và an toàn).
   Future<void> refreshFwSettings() async {
-    if (state.phase != BlePhase.connected || _sessionKey == null || _hasPendingUserCommand) return;
-    final speed = await readFwSettingRaw(Gatt.speedLimitChar, 'giới hạn tốc độ');
-    if (_hasPendingUserCommand) return;
-    final ece = await readFwSettingRaw(Gatt.eceModeChar, 'chế độ ECE');
-    if (_hasPendingUserCommand) return;
-    final grab = await readFwSettingRaw(Gatt.grabModeChar, 'chế độ Grab');
-    if (_hasPendingUserCommand) return;
+    if (state.phase != BlePhase.connected ||
+        _sessionKey == null ||
+        _hasPendingUserCommand ||
+        _authInProgress) {
+      return;
+    }
     final idling =
         await readFwSettingRaw(Gatt.idlingTurnOffChar, 'tự tắt khi đỗ');
-    if (_hasPendingUserCommand) return;
-    final dist =
-        await readFwSettingRaw(Gatt.distanceChar, 'khoảng cách tự bật/tắt');
     if (_hasPendingUserCommand) return;
     final chgDec = state.bikeModel.supportsChargingProfile
         ? await readFwSettingRaw(Gatt.chargingProfileChar, 'profile sạc')
         : const <int>[];
     if (_hasPendingUserCommand) return;
-    final vescProgDec = await readFwSettingRaw(Gatt.vescProgrammingChar, 'vesc programming');
-    final isLockedVal = await readLockStatus();
-
-    // Giới hạn tốc độ được lưu tại speedLimitChar (1 = đang giới hạn 60 km/h, 0 = Full Power)
-    // ECE là cổng cấu hình ngầm, bình thường luôn đóng (0) để đèn & chuyển mode D/S hoạt động
-    final isLimited = speed.isNotEmpty && speed[0] == 1;
-    final fwSpeedRaw = speed.isNotEmpty ? speed[0] : null;
-
-    int? distU16;
-    if (dist.length >= 2) {
-      distU16 = ByteData.sublistView(Uint8List.fromList(dist)).getUint16(0, Endian.little);
-    } else if (dist.isNotEmpty) {
-      distU16 = dist[0];
-    }
+    // Chỉ đọc (read-only) trạng thái VESC Programming để cảnh báo người dùng khởi động lại xe nếu bị kẹt true.
+    final vescProgDec =
+        await readFwSettingRaw(Gatt.vescProgrammingChar, 'vesc programming');
 
     final isVescProg = vescProgDec.isNotEmpty && vescProgDec[0] == 0x01;
 
@@ -1899,53 +1718,19 @@ class BleController extends Notifier<BleState> {
       chgProfile = chgDec[0];
     }
     state = state.copyWith(
-      speedLimitMode: isLimited ? 1 : 0,
-      fwSpeedLimitRaw: fwSpeedRaw ?? state.fwSpeedLimitRaw,
-      eceMode: ece.isNotEmpty && ece[0] == 1 ? 1 : 0,
-      grabMode: grab.isNotEmpty && grab[0] == 1 ? 1 : 0,
-      idlingTurnOff: idling.isNotEmpty && idling[0] == 1,
-      distanceMode: dist.isNotEmpty && dist[0] > 0 ? 1 : 0,
-      distanceRawU16: distU16 ?? state.distanceRawU16,
+      idlingTurnOff: idling.isNotEmpty ? idling[0] == 1 : state.idlingTurnOff,
       vescProgActive: isVescProg,
       chargingProfile: chgProfile ?? state.chargingProfile,
-      isLocked: isLockedVal ??
-          (state.lastTelemetry?.state == BikeState.lock ? true : state.isLocked),
+      isLocked: state.lastTelemetry?.state == BikeState.lock
+          ? true
+          : state.isLocked,
     );
     BleLogger.instance.event('fw_settings_synced', {
-      'speed': speed.isEmpty ? null : speed[0],
-      'ece': ece.isEmpty ? null : ece[0],
-      'is_speed_limited': isLimited,
-      'grab': grab.isEmpty ? null : grab[0],
       'idling': idling.isEmpty ? null : idling[0],
-      'distance': dist.isEmpty ? null : dist[0],
-      'distance_u16': distU16,
       'vesc_prog_active': isVescProg,
       'charging_profile': chgProfile,
-      'is_locked': isLockedVal,
     });
   }
-
-  /// Khôi phục cờ VESC Programming (b0ca953d) về 0x00 nếu đang kẹt ở 0x01.
-  Future<String> recoverFromVescProgrammingMode() async {
-    final cur = await readFwSettingRaw(Gatt.vescProgrammingChar, 'check_vesc_prog');
-    if (cur.isEmpty || cur[0] == 0) {
-      state = state.copyWith(vescProgActive: false);
-      return '✅ Cổng VESC đang ở chế độ Normal (0x00) — không cần khôi phục.';
-    }
-    final msg = await _writeSetting(
-      Gatt.vescProgrammingChar,
-      [0x30],
-      'khôi phục VESC Programming về Normal (0x00)',
-    );
-    await refreshFwSettings();
-    BleLogger.instance.event('vesc_programming_recovered', {'val': state.vescProgActive ? 1 : 0});
-    return '🛠️ $msg';
-  }
-
-  // (ĐÃ GỞ v1.5.2) repairBeepUuid/readBeepUuid — dựa trên kết luận SAI rằng
-  // 88c30d2c là char beepUUID. Ghidra 23/10 (task-memory id 54) chứng minh:
-  // 88c30d2c = char TÊN XE (write = setName), 87efab0d = char beepUUID, và
-  // firmware KHÔNG có code kích hoạt còi theo UUID → còi tìm xe là stub.
 
   /// Đọc tên xe hiện tại từ char 88c30d2c (getName — trả cipher khi session
   /// sống, decrypt rồi decode UTF-8).
@@ -1956,8 +1741,7 @@ class BleController extends Notifier<BleState> {
   }
 
   /// Đặt tên xe — ghi THẬT xuống flash xe qua char 88c30d2c (firmware
-  /// setName: NVS 'ble-info'/'name', log "Set new name: %s", maxLen 20).
-  /// Ghidra-verified 23/10. (Char 460a5bc5 chỉ là echo — KHÔNG lưu.)
+  /// setName: NVS 'ble-info'/'name', maxLen 20).
   Future<String> setFwBikeName(String name) async {
     final trimmed = name.trim();
     final bytes = utf8.encode(
@@ -2002,8 +1786,14 @@ class BleController extends Notifier<BleState> {
   }
 
   /// Đọc trọn bộ thông tin định danh & snapshot VESC (đã qua _enqueueBackgroundRead + cắt Stale-Tail)
+  /// và tự động phân giải lại `state.bikeModel` từ `4aae98e9` (`MODEL`) + `041d5a06` (`VIN`).
   Future<void> fetchVehicleDiagnostics() async {
-    if (state.phase != BlePhase.connected || _sessionKey == null || _hasPendingUserCommand) return;
+    if (state.phase != BlePhase.connected ||
+        _sessionKey == null ||
+        _hasPendingUserCommand ||
+        _authInProgress) {
+      return;
+    }
 
     // 1. Model xe (4aae98e9)
     final modelDec = await readFwSettingRaw(Gatt.bikeModelChar, 'bike_model');
@@ -2016,7 +1806,7 @@ class BleController extends Notifier<BleState> {
     final mfStr = mfDec.isEmpty ? null : BleLogger.tryUtf8(mfDec)?.trim();
 
     // 3. Serial khung xe (041d5a06)
-    await readDeviceSerial();
+    final frameVin = await readDeviceSerial();
     if (_hasPendingUserCommand) return;
 
     // 4. Tên xe lưu trong NVS (88c30d2c)
@@ -2033,72 +1823,30 @@ class BleController extends Notifier<BleState> {
       vDuty = bd.getFloat32(8, Endian.little);
     }
 
+    final resolvedModel = BikeModel.resolve(
+      modelString: modelStr ?? state.bikeModelCode,
+      vinOrSerial: frameVin ?? state.frameSerial,
+      deviceName: fwName ?? state.bikeName ?? _device?.platformName,
+    );
+    final prevSupportsCharging = state.bikeModel.supportsChargingProfile;
+
     state = state.copyWith(
       bikeName: (fwName != null && fwName.isNotEmpty) ? fwName : state.bikeName,
       bikeModelCode: modelStr ?? state.bikeModelCode,
+      bikeModel: resolvedModel,
       boardManifest: mfStr ?? state.boardManifest,
       vescCurrent: vI ?? state.vescCurrent,
       vescVoltage: vV ?? state.vescVoltage,
       vescDutyCycle: vDuty ?? state.vescDutyCycle,
     );
-  }
 
-
-  /// log hex + utf8 (và bản decrypt protected nếu có session key) để phân tích
-  /// offline — tìm char còi, serial, các giá trị chưa biết. Chạy 1 lần/session,
-  /// cách nhau 120ms để không nghẽn GATT.
-  Future<void> sniffAllCharacteristics() async {
-    if (state.phase != BlePhase.connected) return;
-    final chars = state.characteristics
-        .where((c) => c.properties.read)
-        .toList(growable: false);
-    BleLogger.instance.event('sniff_sweep_start', {'chars': chars.length});
-    for (final c in chars) {
-      try {
-        final v = await c
-            .read()
-            .timeout(const Duration(milliseconds: 1500), onTimeout: () => Uint8List(0));
-        if (v.isEmpty) {
-          BleLogger.instance.event('sniff_read', {
-            'uuid': c.uuid.str128,
-            'len': 0,
-          });
-          continue;
-        }
-        final utf8s = BleLogger.tryUtf8(v);
-        BleLogger.instance.event('sniff_read', {
-          'uuid': c.uuid.str128,
-          'len': v.length,
-          'hex': BleLogger.hex(v, maxBytes: 64),
-          'utf8': ?utf8s,
-        });
-        // Dữ liệu không in được + có session → thử decrypt protected read
-        if (_sessionKey != null &&
-            v.length >= 4 &&
-            utf8s == null) {
-          try {
-            final dec = BikeSessionCrypto.decryptProtectedRead(
-              sessionKey: _sessionKey!,
-              characteristicUuid: c.uuid.str128,
-              response: v,
-            );
-            final decStr = dec.isEmpty ? null : BleLogger.tryUtf8(dec);
-            BleLogger.instance.event('sniff_read_decrypted', {
-              'uuid': c.uuid.str128,
-              'hex': BleLogger.hex(dec, maxBytes: 64),
-              'utf8': ?decStr,
-            });
-          } catch (_) {}
-        }
-      } catch (e) {
-        BleLogger.instance.event('sniff_read_err', {
-          'uuid': c.uuid.str128,
-          'error': '$e',
-        });
+    if (!prevSupportsCharging && resolvedModel.supportsChargingProfile) {
+      final chgDec =
+          await readFwSettingRaw(Gatt.chargingProfileChar, 'profile sạc');
+      if (chgDec.isNotEmpty && chgDec[0] >= 0 && chgDec[0] <= 2) {
+        state = state.copyWith(chargingProfile: chgDec[0]);
       }
-      await Future.delayed(const Duration(milliseconds: 120));
     }
-    BleLogger.instance.event('sniff_sweep_done', {});
   }
 
   Future<String?> readDeviceSerial() async {
@@ -2113,7 +1861,6 @@ class BleController extends Notifier<BleState> {
         timeout: const Duration(milliseconds: 1800),
       );
       if (raw == null) return null;
-      // Log raw hex để nghiên cứu offline (serial có thể bị mã hóa session)
       BleLogger.instance.event('device_serial_read_raw', {
         'len': raw.length,
         'hex': BleLogger.hex(raw),
@@ -2121,7 +1868,7 @@ class BleController extends Notifier<BleState> {
 
       String? best;
 
-      // (a) Giải mã protected read — char này trả cipher nếu session đang sống
+      // (a) Giải mã protected read — char này trả cipher khi session đang sống
       if (_sessionKey != null && raw.length >= 4) {
         try {
           final dec = BikeSessionCrypto.decryptProtectedRead(
@@ -2145,9 +1892,9 @@ class BleController extends Notifier<BleState> {
           .decode(raw, allowMalformed: true)
           .replaceAll(RegExp(r'[\x00-\x1F\x7F-\x9F]'), '')
           .trim();
-      // Ưu tiên kết quả decrypt nếu plain toàn rác mã hóa (tỷ lệ ký tự lạ cao)
-      final printable =
-          plain.isEmpty ? 0.0 : plain.runes.where((r) => r >= 32 && r <= 126).length / plain.runes.length;
+      final printable = plain.isEmpty
+          ? 0.0
+          : plain.runes.where((r) => r >= 32 && r <= 126).length / plain.runes.length;
       if (best == null || (plain.isNotEmpty && printable > 0.85 && plain.length >= 4)) {
         best = (printable > 0.85 && plain.isNotEmpty) ? plain : best;
       }
@@ -2165,181 +1912,6 @@ class BleController extends Notifier<BleState> {
       BleLogger.instance.event('device_serial_read_err', {'error': '$e'});
       return null;
     }
-  }
-
-  // ------------------------------------------------------------------
-  // FIRMWARE LAB — API kiểm nghiệm char riêng cho màn hình Lab
-  // ------------------------------------------------------------------
-
-  BluetoothCharacteristic? _labChar(String uuid) => _findCharacteristic(uuid);
-
-  /// Bật/tắt chế độ LAB (màn Kiểm Nghiệm Firmware đang mở) — ngừng mọi
-  /// lệnh tự động để không nhiễm dữ liệu test.
-  bool _labModeActive = false;
-  void setLabMode(bool active) {
-    _labModeActive = active;
-    BleLogger.instance.event('lab_mode', {'active': active});
-  }
-
-  /// Đọc 1 char bất kỳ: trả raw + bản decrypt protected (nếu có session key).
-  Future<LabIoResult> labRead(String uuid, {String? testId}) async {
-    final sw = Stopwatch()..start();
-    final c = _labChar(uuid);
-    if (state.phase != BlePhase.connected || c == null) {
-      return _labLog(LabIoResult(
-        op: 'read', uuid: uuid, ok: false,
-        error: state.phase != BlePhase.connected
-            ? 'Xe chưa kết nối'
-            : 'Char không có trên GATT table của xe (sai UUID?)',
-      ), testId);
-    }
-    try {
-      final raw = await _enqueueGatt(() => c.read().timeout(
-          const Duration(milliseconds: 1600), onTimeout: () => Uint8List(0)));
-      List<int>? dec;
-      String? text;
-      String? parsed;
-
-      final cleanUuid = uuid.replaceAll('-', '').toLowerCase();
-      final isBeepScan = cleanUuid.startsWith('87efab0d');
-
-      if (isBeepScan) {
-        // Cổng 87efab0d (beepScanChar) là PLAIN Read (FUN_4015030c) — token ASCII xoay ngẫu nhiên
-        text = utf8.decode(raw, allowMalformed: true);
-      } else {
-        if (_sessionKey != null && raw.length >= 4) {
-          try {
-            final expectedLen = expectedLengthForUuid(uuid);
-            final d = BikeSessionCrypto.decryptProtectedRead(
-              sessionKey: _sessionKey!,
-              characteristicUuid: uuid,
-              response: raw,
-              expectedLength: expectedLen,
-            );
-            if (d.isNotEmpty) {
-              dec = d;
-              text = BleLogger.tryUtf8(d);
-
-              // 35a9b4f6: Snapshot VESC 3 x float32 LE [motorCurrent, vescVoltage, dutyCycle]
-              if (cleanUuid.startsWith('35a9b4f6') && d.length >= 12) {
-                final bd = ByteData.sublistView(Uint8List.fromList(d), 0, 12);
-                final motorCurrent = bd.getFloat32(0, Endian.little);
-                final vescVoltage = bd.getFloat32(4, Endian.little);
-                final dutyCycle = bd.getFloat32(8, Endian.little);
-                parsed = 'VESC: I=${motorCurrent.toStringAsFixed(2)}A, '
-                    'V=${vescVoltage.toStringAsFixed(2)}V, '
-                    'duty=${dutyCycle.toStringAsFixed(3)}';
-              }
-              // 2c73e84e: Log Buffer Stats 4 x uint32 LE
-              else if (cleanUuid.startsWith('2c73e84e') && d.length >= 16) {
-                final bd = ByteData.sublistView(Uint8List.fromList(d), 0, 16);
-                final s0 = bd.getUint32(0, Endian.little);
-                final s1 = bd.getUint32(4, Endian.little);
-                final s2 = bd.getUint32(8, Endian.little);
-                final s3 = bd.getUint32(12, Endian.little);
-                parsed = 'LogBuffer: s0=$s0, s1=$s1, s2=$s2, s3=$s3';
-              }
-            }
-          } catch (_) {}
-        }
-        text ??= BleLogger.tryUtf8(raw);
-      }
-      return _labLog(LabIoResult(
-        op: 'read', uuid: uuid, ok: true, payload: raw,
-        decrypted: dec, text: text, parsed: parsed, elapsedMs: sw.elapsedMilliseconds,
-      ), testId);
-    } catch (e) {
-      return _labLog(LabIoResult(
-        op: 'read', uuid: uuid, ok: false, error: '$e',
-        elapsedMs: sw.elapsedMilliseconds,
-      ), testId);
-    }
-  }
-
-  /// Ghi PLAIN (không mã hoá) — chọn withoutResponse theo properties char.
-  Future<LabIoResult> labWritePlain(String uuid, List<int> data, {String? testId}) async {
-    final sw = Stopwatch()..start();
-    final c = _labChar(uuid);
-    if (state.phase != BlePhase.connected || c == null) {
-      return _labLog(LabIoResult(
-        op: 'write_plain', uuid: uuid, ok: false,
-        error: state.phase != BlePhase.connected
-            ? 'Xe chưa kết nối'
-            : 'Char không có trên GATT table của xe (sai UUID?)',
-      ), testId);
-    }
-    final noResp = !c.properties.write && c.properties.writeWithoutResponse;
-    try {
-      await _enqueueGatt(() => c.write(Uint8List.fromList(data), withoutResponse: noResp));
-      return _labLog(LabIoResult(
-        op: 'write_plain', uuid: uuid, ok: true, payload: data,
-        text: BleLogger.tryUtf8(data),
-        elapsedMs: sw.elapsedMilliseconds,
-      ), testId);
-    } catch (e) {
-      return _labLog(LabIoResult(
-        op: 'write_plain', uuid: uuid, ok: false, error: '$e',
-        elapsedMs: sw.elapsedMilliseconds,
-      ), testId);
-    }
-  }
-
-  /// Ghi PROTECTED (frame mã hoá + counter) — cần session key.
-  Future<LabIoResult> labWriteProtected(String uuid, List<int> data, {String? testId}) async {
-    final sw = Stopwatch()..start();
-    final c = _labChar(uuid);
-    if (state.phase != BlePhase.connected || c == null) {
-      return _labLog(LabIoResult(
-        op: 'write_protected', uuid: uuid, ok: false,
-        error: state.phase != BlePhase.connected
-            ? 'Xe chưa kết nối'
-            : 'Char không có trên GATT table của xe (sai UUID?)',
-      ), testId);
-    }
-    if (_sessionKey == null) {
-      return _labLog(LabIoResult(
-        op: 'write_protected', uuid: uuid, ok: false,
-        error: 'Chưa có session key — kết nối và xác thực xe trước',
-      ), testId);
-    }
-    try {
-      final frame = BikeSessionCrypto.buildProtectedWrite(
-        sessionKey: _sessionKey!,
-        counter: _writeCounter++,
-        characteristicUuid: uuid,
-        data: data,
-      );
-      await _enqueueGatt(() => c.write(frame, withoutResponse: false));
-      return _labLog(LabIoResult(
-        op: 'write_protected', uuid: uuid, ok: true, payload: frame,
-        elapsedMs: sw.elapsedMilliseconds,
-      ), testId, {
-        'data_hex': BleLogger.hex(data, maxBytes: 64),
-        'data_utf8': BleLogger.tryUtf8(data) ?? '',
-        'counter': _writeCounter - 1,
-      });
-    } catch (e) {
-      return _labLog(LabIoResult(
-        op: 'write_protected', uuid: uuid, ok: false, error: '$e',
-        elapsedMs: sw.elapsedMilliseconds,
-      ), testId);
-    }
-  }
-
-  LabIoResult _labLog(LabIoResult r, String? testId, [Map<String, dynamic>? extra]) {
-    BleLogger.instance.event('lab_${r.op}', {
-      'test_id': testId,
-      'uuid': r.uuid,
-      'ok': r.ok,
-      if (r.error != null) 'error': r.error,
-      if (r.payload.isNotEmpty) 'hex': BleLogger.hex(r.payload, maxBytes: 64),
-      if (r.decrypted != null) 'dec_hex': BleLogger.hex(r.decrypted!, maxBytes: 64),
-      if (r.decrypted != null) 'dec_utf8': BleLogger.tryUtf8(r.decrypted!) ?? '',
-      if (r.text != null) 'utf8': r.text,
-      'ms': r.elapsedMs,
-      ...?extra,
-    });
-    return r;
   }
 
   /// Chuỗi Auto-Secure / Chống trộm: [tắt xe (bất kể trạng thái nếu theft)]
@@ -2414,24 +1986,10 @@ class BleController extends Notifier<BleState> {
     }
   }
 
-  /// Tìm cổng BẬT/TẮT NGUỒN THẬT (7f13fe5c — Protected Write: '1' = Bật sáng Taplo, '0' = Tắt nguồn).
-  /// Ưu tiên tìm theo UUID 7f13fe5c (Gatt.powerOnOffChar / Gatt.lockBikeChar), fallback sang slot đứng ngay sau 44e2bde6 trong infoService.
-  BluetoothCharacteristic? _findPowerCmdChar() {
-    final direct = _findCharacteristic(Gatt.powerOnOffChar);
-    if (direct != null) return direct;
-    final chars = state.characteristics;
-    for (var i = 0; i + 1 < chars.length; i++) {
-      if (chars[i].uuid.str128.toLowerCase() == Gatt.bikeSerial.toLowerCase()) {
-        final next = chars[i + 1];
-        if (next.serviceUuid.str128.toLowerCase() ==
-                Gatt.infoService.toLowerCase() &&
-            (next.properties.write || next.properties.writeWithoutResponse)) {
-          return next;
-        }
-      }
-    }
-    return null;
-  }
+  /// Tìm cổng BẬT/TẮT NGUỒN THẬT (`7f13fe5c` — Protected Write: `'1'` = Bật nguồn, `'0'` = Tắt nguồn).
+  /// Tìm chính xác theo UUID `Gatt.powerOnOffChar` (KHÔNG fallback sang characteristic kế tiếp).
+  BluetoothCharacteristic? _findPowerCmdChar() =>
+      _findCharacteristic(Gatt.powerOnOffChar);
 
   /// Tắt nguồn KHÔNG qua guard tốc độ — chỉ dùng cho luồng chống trộm.
   Future<void> _forceSendPowerOff() async {
@@ -3053,22 +2611,32 @@ class BleController extends Notifier<BleState> {
     }
     state = state.copyWith(device: device, characteristics: allChars);
 
-    // Đọc firmware version — char duy nhất app gốc đọc trước handshake.
-    // Xe yêu cầu link đã bond/mã hoá: chưa bond sẽ bị err 0x05/137
-    // (Insufficient Authentication) — thấy rõ trong btsnoop máy Samsung.
+    // Đọc firmware version (d1da175e) qua _commandQueue — trả semver thuần ("1.14.0"/"1.14.1"/"1.15.0").
+    // Xe yêu cầu link đã bond/mã hoá: chưa bond sẽ báo ATT 0x05 / GATT 137 -> gọi _ensureBonded rồi đọc lại.
     for (final service in services) {
       for (final c in service.characteristics) {
         if (c.uuid.str128.toLowerCase() != Gatt.firmwareVersion.toLowerCase()) {
           continue;
         }
-        try {
-          final value = await c.read();
+        Future<void> recordFw(List<int> value) async {
+          final fwStr = BleLogger.tryUtf8(value)?.trim();
           BleLogger.instance.event('char_read', {
             'uuid': Gatt.firmwareVersion,
             'len': value.length,
             'hex': BleLogger.hex(value),
-            'utf8': BleLogger.tryUtf8(value),
+            'utf8': fwStr,
           });
+          if (fwStr != null && fwStr.isNotEmpty) {
+            state = state.copyWith(firmwareVersion: fwStr);
+          }
+        }
+
+        try {
+          final value = await _enqueueGatt(
+            () => c.read().timeout(const Duration(milliseconds: 1500)),
+            timeout: const Duration(milliseconds: 2000),
+          );
+          await recordFw(value);
         } catch (e) {
           BleLogger.instance.event('char_read_error', {
             'uuid': Gatt.firmwareVersion,
@@ -3077,20 +2645,18 @@ class BleController extends Notifier<BleState> {
           if (_isAuthError(e)) {
             await _ensureBonded(device, reason: 'fw char bị err auth');
             try {
-              final value = await c.read();
-              BleLogger.instance.event('char_read', {
-                'uuid': Gatt.firmwareVersion,
-                'len': value.length,
-                'hex': BleLogger.hex(value),
-                'utf8': BleLogger.tryUtf8(value),
-              });
+              final value = await _enqueueGatt(
+                () => c.read().timeout(const Duration(milliseconds: 1500)),
+                timeout: const Duration(milliseconds: 2000),
+              );
+              await recordFw(value);
             } catch (_) {}
           }
         }
       }
     }
 
-    // Tự động kích hoạt bắt tay xác thực phiên xe (Phase 1 + 2) ngay khi kết nối
+    // Tự động kích hoạt bắt tay xác thực phiên xe (Flow A / Flow B) qua _commandQueue
     await authenticateSession(targetDevice: device, chars: allChars);
 
     // Dashboard — ĐÃ XÁC MINH TRÊN XE THẬT: characteristic 6d2eb205 chỉ có
@@ -3151,7 +2717,7 @@ class BleController extends Notifier<BleState> {
 
   Future<void> _pollDashboard({bool forceRssiRead = false}) async {
     final c = _dashChar;
-    if (c == null || state.phase != BlePhase.connected) return;
+    if (c == null || state.phase != BlePhase.connected || _authInProgress) return;
     if (_pollBusy) {
       if (forceRssiRead) _pendingForceRssiRead = true;
       return;
@@ -3161,17 +2727,6 @@ class BleController extends Notifier<BleState> {
       final shouldForceRssi = forceRssiRead || _pendingForceRssiRead;
       _pendingForceRssiRead = false;
 
-      // Watchdog: nếu đã xác thực mà keepalive chưa chạy (bất kỳ path nào làm
-      // nó tắt/lỡ start) → tự khởi động lại. Đây là linh kiện giữ kết nối
-      // không thẻ — phải luôn sống khi session sống.
-      if (enableKeepalive &&
-          state.isAuthorized &&
-          _keepaliveTimer == null &&
-          _activePassword.isNotEmpty &&
-          _lastAuthNonce15 != null) {
-        BleLogger.instance.event('keepalive_watchdog_restart', {});
-        _startKeepalive();
-      }
       // ƯU TIÊN KÊNH BLUETOOTH CHO LỆNH NGƯỜI DÙNG:
       // Nếu có lệnh người dùng đang chờ hoặc đang bận, bỏ qua lượt poll này để giải phóng hoàn toàn băng thông GATT
       if (_hasPendingUserCommand) return;
@@ -3352,11 +2907,6 @@ class BleController extends Notifier<BleState> {
   }
 
   void _checkAutoLockAndAlert({DateTime? now}) {
-    // LAB MODE: đang kiểm nghiệm char — TẤT TẢI mọi lệnh tự động (auto-lock,
-    // anti-forget) phải ngừng để không chen lệnh '0' vào giữa chuỗi test
-    // (log 17:45 23/10: auto-lock gửi power '0' xen giữa find-bike → dữ liệu
-    // test bị nhiễm).
-    if (_labModeActive) return;
     final rssi = _rssiTracker.smoothedRssi;
     if (rssi == null) return;
     // BẮT BUỘC có ít nhất 1 gói telemetry hợp lệ từ xe trước khi tính toán cự ly / tự động hóa
@@ -3578,38 +3128,95 @@ class BleController extends Notifier<BleState> {
     }
   }
   /// Kiểm tra dữ liệu telemetry có nằm trong giới hạn vật lý hợp lý của xe không.
-  /// Nếu giải mã sai key (keystream rác), IEEE 754 float sẽ sinh ra số vô lý (NaN, âm, 10^30,...).
   bool _isTelemetrySane(BikeLogMsg msg) {
-    if (msg.speed.isNaN || msg.speed < 0 || msg.speed > 250) return false;
-    if (msg.odo.isNaN || msg.odo < 0 || msg.odo > 500000) return false;
-    if (msg.voltage.isNaN || msg.voltage < 10 || msg.voltage > 130) return false;
+    if (!msg.speed.isFinite || msg.speed < 0 || msg.speed > 250) return false;
+    if (!msg.odo.isFinite || msg.odo < 0 || msg.odo > 500000) return false;
+    if (!msg.voltage.isFinite || msg.voltage < 40 || msg.voltage > 100) return false;
     if (msg.percent < 0 || msg.percent > 100) return false;
-    if (msg.kmLeft.isNaN || msg.kmLeft < 0 || msg.kmLeft > 500) return false;
+    if (!msg.kmLeft.isFinite || msg.kmLeft < 0 || msg.kmLeft > 500) return false;
+    if (!msg.bmsTemp.isFinite || !msg.motor.isFinite || !msg.ecu.isFinite) return false;
+    if (!msg.phase.isFinite) return false;
     return true;
   }
 
-  /// Kiểm tra xem gói tin thô sau khi giải mã với sessionKey có phải struct hợp lệ không.
-  bool _isValidTelemetry(Uint8List sessionKey, List<int> raw) {
-    if (raw.length < 4) return false;
+  /// Oracle kiểm tra nghiêm ngặt gói Dashboard 41B sau giải mã + tính đơn điệu của `readCounter`.
+  /// Tuyệt đối KHÔNG chấp nhận chỉ vì `c2 != c1`: bắt buộc kiểm tra toàn bộ giới hạn vật lý
+  /// (`voltage ∈ [40, 100]V`, `soc ∈ [0, 100]`, `state ≤ 8`, toàn bộ float hữu hạn).
+  @visibleForTesting
+  static bool isValidDecryptedDashboard(
+    Uint8List decrypted, {
+    int? previousCounter,
+    int? currentCounter,
+  }) {
+    if (previousCounter != null && currentCounter != null) {
+      if (currentCounter < 0 || currentCounter < previousCounter) return false;
+    } else if (currentCounter != null && currentCounter < 0) {
+      return false;
+    }
+    if (decrypted.length < 41) return false;
+    final slice = decrypted.length > 41
+        ? Uint8List.sublistView(decrypted, 0, 41)
+        : decrypted;
+    final rawState = slice[32];
+    if (rawState > 8) return false;
+
+    final bd = ByteData.sublistView(slice);
+    final odo = bd.getFloat32(0, Endian.little);
+    final speed = bd.getFloat32(4, Endian.little);
+    final current = bd.getFloat32(8, Endian.little);
+    final voltage = bd.getFloat32(15, Endian.little);
+    final soc = slice[19];
+    final bmsTemp = bd.getFloat32(20, Endian.little);
+    final motorTemp = bd.getFloat32(24, Endian.little);
+    final ecuTemp = bd.getFloat32(28, Endian.little);
+    final kmLeft = bd.getFloat32(37, Endian.little);
+
+    if (!odo.isFinite || odo < 0 || odo > 500000) return false;
+    if (!speed.isFinite || speed < 0 || speed > 250) return false;
+    if (!current.isFinite || current < -500 || current > 500) return false;
+    if (!voltage.isFinite || voltage < 40.0 || voltage > 100.0) return false;
+    if (soc < 0 || soc > 100) return false;
+    if (!bmsTemp.isFinite || bmsTemp < -40.0 || bmsTemp > 150.0) return false;
+    if (!motorTemp.isFinite || motorTemp < -40.0 || motorTemp > 200.0) return false;
+    if (!ecuTemp.isFinite || ecuTemp < -40.0 || ecuTemp > 150.0) return false;
+    if (!kmLeft.isFinite || kmLeft < 0 || kmLeft > 500) return false;
+    return true;
+  }
+
+  /// Kiểm tra gói Dashboard Protected Read thô sau khi giải mã với [sessionKey].
+  bool _isValidTelemetry(
+    Uint8List sessionKey,
+    List<int> raw, {
+    int? previousCounter,
+  }) {
+    final curCounter = BikeSessionCrypto.extractReadCounter(raw);
+    if (curCounter < 0) return false;
     try {
       final decrypted = BikeSessionCrypto.decryptProtectedRead(
         sessionKey: sessionKey,
         characteristicUuid: Gatt.dashboardCharacteristic,
         response: raw,
+        expectedLength: 41,
       );
       if (decrypted.length >= 41) {
-        final m = decodeDashboardStruct(decrypted);
-        return _isTelemetrySane(m);
+        return isValidDecryptedDashboard(
+          decrypted,
+          previousCounter: previousCounter,
+          currentCounter: curCounter,
+        );
       }
-      // Ở ATT_MTU = 23 (iOS), ATT Read Response nhận tối đa 22B -> decrypted nhận 18B.
-      // 18B bao gồm odo (0..4) và speed (4..8) float32 LE. Nếu giải mã sai key (keystream rác),
-      // IEEE 754 float sẽ sinh ra số vô lý (NaN, âm, 10^30,...).
+      // Ở ATT_MTU = 23 (iOS), gói trả tối đa 22B -> decrypted 18B: vẫn kiểm tra hữu hạn + đơn điệu counter
       if (decrypted.length >= 18) {
+        if (previousCounter != null && curCounter < previousCounter) {
+          return false;
+        }
         final bd = ByteData.sublistView(decrypted);
         final odo = bd.getFloat32(0, Endian.little);
         final speed = bd.getFloat32(4, Endian.little);
-        if (!speed.isNaN && speed >= 0 && speed <= 250 &&
-            !odo.isNaN && odo >= 0 && odo <= 500000) {
+        final current = bd.getFloat32(8, Endian.little);
+        if (speed.isFinite && speed >= 0 && speed <= 250 &&
+            odo.isFinite && odo >= 0 && odo <= 500000 &&
+            current.isFinite && current >= -500 && current <= 500) {
           return true;
         }
       }
@@ -3728,7 +3335,10 @@ class BleController extends Notifier<BleState> {
       // nếu sau này char đổi sang protobuf thật thì fallback tự động.
       final isRawStruct = payloadToDecode.length >= 15 && payloadToDecode.length <= 45;
       final msg = isRawStruct
-          ? decodeDashboardStruct(payloadToDecode)
+          ? decodeDashboardStruct(
+              payloadToDecode,
+              firmwareVersion: state.firmwareVersion,
+            )
           : decodeBikeLogMsg(payloadToDecode);
 
       if (isRawStruct && payloadToDecode.length < 33) {
@@ -3762,8 +3372,11 @@ class BleController extends Notifier<BleState> {
         });
         if (_decodeFailStreak >= 3) {
           state = state.copyWith(dashboardEncrypted: true);
-          // Session key bị lệch với xe -> tự động re-authenticate để đồng bộ lại trong nền
-          if (state.phase == BlePhase.connected && !_establishBusy && _device != null) {
+          // Session key bị lệch với xe -> tạm dừng poll và re-authenticate qua _commandQueue
+          if (state.phase == BlePhase.connected &&
+              !_establishBusy &&
+              !_authInProgress &&
+              _device != null) {
             BleLogger.instance.event('session_resync_triggered', {'reason': 'telemetry_corrupted'});
             unawaited(authenticateSession(targetDevice: _device, chars: state.characteristics));
           }
@@ -3918,6 +3531,17 @@ class BleController extends Notifier<BleState> {
       } catch (_) {}
 
       final name = prefs.getString(_kLastBikeName) ?? 'Xe Dat Bike';
+      final savedBikes = state.savedBikes.isNotEmpty
+          ? state.savedBikes
+          : await VehicleStorageService.instance.loadSavedBikes();
+      final matchedSaved = savedBikes
+          .where((b) => b.id.toLowerCase() == id.toLowerCase())
+          .firstOrNull;
+      final resolvedModel = BikeModel.resolve(
+        modelString: matchedSaved?.model ?? state.bikeModelCode,
+        vinOrSerial: matchedSaved?.frameSerial ?? state.frameSerial,
+        deviceName: matchedSaved?.originalAdvName ?? name,
+      );
       BluetoothDevice device = BluetoothDevice.fromId(id);
       final connectedMatch = FlutterBluePlus.connectedDevices
           .where((d) => d.remoteId.str == id)
@@ -3940,8 +3564,11 @@ class BleController extends Notifier<BleState> {
       state = state.copyWith(
         phase: BlePhase.connecting,
         device: device,
-        bikeName: name,
-        message: 'Đang kết nối với xe $name…',
+        bikeName: matchedSaved?.name ?? name,
+        bikeModel: resolvedModel,
+        savedBikes: savedBikes,
+        activeBikeId: id,
+        message: 'Đang kết nối với xe ${matchedSaved?.name ?? name}…',
       );
       unawaited(ForegroundService.start(
         title: 'Dat Bike: $name',
@@ -4117,49 +3744,43 @@ class BleController extends Notifier<BleState> {
       throw Exception('Không tìm thấy cổng điều khiển nguồn xe (7f13fe5c)');
     }
 
-    // Tạm hoãn keepalive để tránh race-condition lệch sessionKey hoặc counter giữa chừng
-    _keepaliveBusy = true;
     Object? lastErr;
     bool success = false;
 
-    try {
-      // Cơ chế gửi tin cậy với 2 lần thử (retry 1 lần sau 150ms nếu CoreBluetooth trên iOS bị trễ/busy)
-      for (int attempt = 1; attempt <= 2; attempt++) {
-        try {
-          await _enqueueUserCommand(() async {
-            final cnt = _writeCounter;
-            final frame = BikeSessionCrypto.buildProtectedWrite(
-              sessionKey: _sessionKey!,
-              counter: cnt,
-              characteristicUuid: pwrChar.uuid.str128,
-              data: value.codeUnits,
-            );
-            await _writeCharSmart(pwrChar, frame, timeout: const Duration(milliseconds: 2000));
-            _writeCounter++;
-            BleLogger.instance.event('power_command', {
-              'target': 'powerOnOffChar (7f13fe5c)',
-              'uuid': pwrChar.uuid.str128,
-              'val': value,
-              'attempt': attempt,
-              'counter': cnt,
-            });
-          }, tag: 'PowerCmd', timeout: const Duration(milliseconds: 2500));
-          success = true;
-          break;
-        } catch (e) {
-          lastErr = e;
-          BleLogger.instance.event('power_command_retry', {
-            'attempt': attempt,
+    // Cơ chế gửi tin cậy với 2 lần thử (retry 1 lần sau 150ms nếu CoreBluetooth trên iOS bị trễ/busy)
+    for (int attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await _enqueueUserCommand(() async {
+          final cnt = _writeCounter;
+          final frame = BikeSessionCrypto.buildProtectedWrite(
+            sessionKey: _sessionKey!,
+            counter: cnt,
+            characteristicUuid: pwrChar.uuid.str128,
+            data: value.codeUnits,
+          );
+          await _writeCharSmart(pwrChar, frame, timeout: const Duration(milliseconds: 2000));
+          _writeCounter++;
+          BleLogger.instance.event('power_command', {
+            'target': 'powerOnOffChar (7f13fe5c)',
+            'uuid': pwrChar.uuid.str128,
             'val': value,
-            'error': '$e',
+            'attempt': attempt,
+            'counter': cnt,
           });
-          if (attempt < 2) {
-            await Future.delayed(const Duration(milliseconds: 150));
-          }
+        }, tag: 'PowerCmd', timeout: const Duration(milliseconds: 2500));
+        success = true;
+        break;
+      } catch (e) {
+        lastErr = e;
+        BleLogger.instance.event('power_command_retry', {
+          'attempt': attempt,
+          'val': value,
+          'error': '$e',
+        });
+        if (attempt < 2) {
+          await Future.delayed(const Duration(milliseconds: 150));
         }
       }
-    } finally {
-      _keepaliveBusy = false;
     }
 
     if (!success) {
@@ -4194,7 +3815,6 @@ class BleController extends Notifier<BleState> {
     TripGpsTracker.instance.stopTracking();
     TripGpsTracker.instance.clear();
     _cancelReconnect();
-    _stopKeepalive();
     _findBikeTimeoutTimer?.cancel();
     _findBikeTimeoutTimer = null;
     _findBikePeriodicTimer?.cancel();
@@ -4381,13 +4001,29 @@ class BleController extends Notifier<BleState> {
   Timer? _findBikeTimeoutTimer;
   Timer? _findBikePeriodicTimer;
 
-  /// Bắt đầu tìm xe — phát còi theo cơ chế ĐÚNG DUY NHẤT có bằng chứng:
-  /// lặp lại chuỗi "bấm bật nguồn BẢN CŨ" (btsnoop app gốc: plain '1' →
-  /// 350d9a82, protected '1' → char lệnh động, protected '1' → eec8fd7f)
-  /// nhưng KHÔNG gửi gói confirmation thứ 2. Kinh nghiệm thực tế (user):
-  /// bản chưa có confirmation, bấm bật lần 1 xe HÚ CÒI nhưng chưa mở
-  /// nguồn, bấm lần 2 xe mới bật → gói đơn = còi kêu, rơ-le không khép.
-  /// Chỉ cho phép khi xe ĐANG TẮT (tránh đụng nguồn khi xe đang chạy).
+  /// Phát 1 tiếng còi tìm xe duy nhất: ghi plain `'1'` lên `350d9a82` (`BEEP_ACTIVE`).
+  /// Chỉ hoạt động khi xe đã kết nối, xác thực, đứng yên và ĐANG TẮT máy.
+  Future<String> findBikeBeep() async {
+    _commandQueue.markCommandTimestamp(isAutomation: false);
+    final device = _device;
+    if (device == null || state.phase != BlePhase.connected || !state.isAuthorized) {
+      return 'Xe chưa được kết nối Bluetooth hoặc chưa xác thực!';
+    }
+    final spd = state.lastTelemetry?.speed ?? 0.0;
+    if (spd > 0.5) {
+      return 'Chức năng tìm xe không khả dụng khi xe đang di chuyển!';
+    }
+    if (state.lastTelemetry?.isBikeOn == true) {
+      return 'Còi tìm xe chỉ hoạt động khi xe đang TẮT máy (theo cơ chế firmware Dat Bike).';
+    }
+    final ok = await _sendFindBikeHonk();
+    return ok
+        ? 'Đã phát 1 tiếng còi tìm xe.'
+        : 'Không thể phát còi tìm xe (không tìm thấy cổng 350d9a82 hoặc lỗi BLE).';
+  }
+
+  /// Bắt đầu phát còi tìm xe lặp lại theo chu kỳ — mỗi nhịp gửi đúng 1 gói plain `'1'` lên `350d9a82`.
+  /// Chỉ cho phép khi xe ĐANG TẮT máy.
   Future<String> findBike({Duration timeout = const Duration(seconds: 10)}) async {
     _commandQueue.markCommandTimestamp(isAutomation: false);
     final device = _device;
@@ -4408,22 +4044,14 @@ class BleController extends Notifier<BleState> {
     state = state.copyWith(isFindingBike: true, message: 'Đang phát còi tìm xe…');
     BleLogger.instance.event('find_bike_start', {
       'timeout_s': timeout.inSeconds,
-      'pattern': state.findBikePattern,
       'mode': 'honk',
     });
 
-    final pattern = state.findBikePattern;
-    final intervalMs = switch (pattern) {
-      1 => 1400, // Nhịp đôi
-      2 => 1000, // Dồn dập
-      _ => 1500, // Tiêu chuẩn — 1 gói/plain mỗi nhịp
-    };
+    const intervalMs = 1500;
 
-    // Tiếng còi đầu tiên ngay lập tức
     await _sendFindBikeHonk();
 
-    // Lặp chuỗi hú — guard chống chồng lấn (chuỗi ~750ms có thể dài hơn interval)
-    _findBikePeriodicTimer = Timer.periodic(Duration(milliseconds: intervalMs), (timer) async {
+    _findBikePeriodicTimer = Timer.periodic(const Duration(milliseconds: intervalMs), (timer) async {
       if (!state.isFindingBike || _honkBusy) return;
       _honkBusy = true;
       try {
@@ -4438,12 +4066,10 @@ class BleController extends Notifier<BleState> {
     _findBikeTimeoutTimer = Timer(timeout, () {
       stopFindBike();
     });
-    return 'Đang phát còi tìm xe trong ${timeout.inSeconds}s — mỗi tiếng hú là '
-        '1 gói plain \'1\' lên 350d9a82 (LAB 23/10 verified: xe hú, không bật nguồn).';
+    return 'Đang phát còi tìm xe trong ${timeout.inSeconds}s.';
   }
 
-  /// Dừng phát tín hiệu tìm xe. KHÔNG gửi lệnh '0' nào — chuỗi '0' chính là
-  /// lệnh TẮT nguồn, gửi khi dừng tìm xe có thể tắt xe ngoài ý muốn!
+  /// Dừng phát tín hiệu tìm xe.
   Future<String> stopFindBike() async {
     _commandQueue.markCommandTimestamp(isAutomation: false);
     _findBikeTimeoutTimer?.cancel();
@@ -4459,16 +4085,13 @@ class BleController extends Notifier<BleState> {
 
   bool _honkBusy = false;
 
-  /// 1 tiếng hú = 1 gói PLAIN '1' duy nhất lên 350d9a82 (LAB 23/10 đêm xác
-  /// minh trực tiếp: ghi plain '1' → xe HÚ, ghi '0' → không thấy tác động).
-  /// KHÔNG gửi gì lên eec8fd7f — đó là char KHÓA AN TOÀN ('1' = khóa xe,
-  /// phải quẹt thẻ NFC mới mở lại!), và KHÔNG gửi '0' khi dừng.
-  Future<void> _sendFindBikeHonk() async {
-    final sw = _findCharacteristic(Gatt.powerSwitchChar);
+  /// 1 tiếng còi tìm xe = 1 gói PLAIN `'1'` duy nhất lên `350d9a82` (`BEEP_ACTIVE`).
+  Future<bool> _sendFindBikeHonk() async {
+    final sw = _findCharacteristic(Gatt.findBikeChar);
     if (sw == null) {
       BleLogger.instance.event('find_bike_honk_err',
-          {'target': 'powerSwitchChar', 'error': 'char not found'});
-      return;
+          {'target': 'findBikeChar', 'error': 'char not found'});
+      return false;
     }
     try {
       await _enqueueUserCommand(
@@ -4477,109 +4100,40 @@ class BleController extends Notifier<BleState> {
         timeout: const Duration(milliseconds: 1800),
       );
       BleLogger.instance.event('find_bike_honk', {
-        'target': 'powerSwitchChar',
-        'note': 'single plain 1 = honk (LAB verified)',
+        'target': 'findBikeChar (350d9a82)',
       });
+      return true;
     } catch (e) {
       BleLogger.instance.event('find_bike_honk_err',
-          {'target': 'powerSwitchChar', 'error': '$e'});
+          {'target': 'findBikeChar', 'error': '$e'});
+      return false;
     }
   }
 
-
-  void _startKeepalive() {
-    if (!enableKeepalive) return;
-    _keepaliveTimer?.cancel();
-    _keepaliveCount = 0;
-    _keepaliveTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
-      _runKeepaliveCycle();
-    });
-    BleLogger.instance.event('keepalive_start', {});
-  }
-
-  void _stopKeepalive() {
-    _keepaliveTimer?.cancel();
-    _keepaliveTimer = null;
-  }
-
-  /// Mot chu ky: ghi auth response cho nonce hien hanh -> ghi password ->
-  /// doc nonce moi. Xe derive lai sessionKey tai auth write (reset counter)
-  /// nen app re-derive bang CHINH nonce vua tra loi roi cap nhat nonce moi.
-  Future<void> _runKeepaliveCycle() async {
-    if (_keepaliveBusy || !state.isAuthorized || _hasPendingUserCommand) return;
-    final nonce = _lastAuthNonce15;
-    final dev = _device;
-    if (nonce == null || dev == null || _activePassword.isEmpty) return;
-    BluetoothCharacteristic? find(String uuid) {
-      for (final c in state.characteristics) {
-        if (c.uuid.str128.toLowerCase() == uuid.toLowerCase()) return c;
-      }
-      return null;
+  /// Giải mã & xác thực `versionUUID` (pairingToken) theo thứ tự ưu tiên:
+  /// 1. [explicitToken] truyền trực tiếp (nếu có)
+  /// 2. [overrideToken] do người dùng cấu hình (cho firmware tương lai 1.16.0+)
+  /// 3. Bảng [Gatt.pairingTokenForFirmware] theo [firmwareVersion] đọc từ `d1da175e`
+  /// Trả về `null` nếu [firmwareVersion] là phiên bản tương lai chưa biết và không có override.
+  @visibleForTesting
+  static String? resolvePairingToken({
+    String? explicitToken,
+    String? overrideToken,
+    String? firmwareVersion,
+  }) {
+    if (explicitToken != null && explicitToken.trim().isNotEmpty) {
+      return explicitToken.trim();
     }
-
-    final authChar = find(Gatt.authorizationChar);
-    if (authChar == null) return;
-    _keepaliveBusy = true;
-    try {
-      await _enqueueGatt(() async {
-        final resp = BikeSessionCrypto.computeAuthResponse(
-          pairingToken: Gatt.defaultPairingToken,
-          nonce15: nonce,
-        );
-        await authChar.write(resp, withoutResponse: false).timeout(
-              const Duration(milliseconds: 2000),
-            );
-        final post = await authChar.read().timeout(
-              const Duration(milliseconds: 2000),
-            );
-        _sessionKey = BikeSessionCrypto.deriveSessionKey(
-          pairingToken: Gatt.defaultPairingToken,
-          password: _activePassword,
-          challenge: nonce,
-        );
-        _writeCounter = 0;
-    _dashboardFailStreak = 0;
-        if (post.length == 16) {
-          _lastAuthNonce15 = Uint8List.fromList(post.sublist(0, 15));
-        }
-        _keepaliveCount++;
-        if (_keepaliveCount == 1 || _keepaliveCount % 20 == 0) {
-          BleLogger.instance.event('keepalive', {
-            'n': _keepaliveCount,
-            'answered': BleLogger.hex(nonce),
-          });
-        }
-      }, timeout: const Duration(milliseconds: 3000));
-    } catch (e) {
-      BleLogger.instance.event('keepalive_error', {'error': '$e'});
-      _stopKeepalive();
-    } finally {
-      _keepaliveBusy = false;
+    if (overrideToken != null && overrideToken.trim().isNotEmpty) {
+      return overrideToken.trim();
     }
+    if (firmwareVersion != null && firmwareVersion.trim().isNotEmpty) {
+      return Gatt.pairingTokenForFirmware(firmwareVersion);
+    }
+    return Gatt.defaultPairingToken;
   }
 
-
-  Uint8List _sessionKeyOf(String token, String pw, Uint8List salt) =>
-      BikeSessionCrypto.deriveSessionKey(
-          pairingToken: token, password: pw, challenge: salt);
-
-  /// Quy trình xác thực phiên theo TRÌNH TỰ THẬT của app gốc (btsnoop
-  /// 2026-10-14 16:16, máy Samsung — xem docs/ble_session_protocol.md).
-  ///
-  /// Luồng đã verify:
-  ///   1. (bond nếu link chưa mã hoá — err 0x05/137)
-  ///   2. Đọc 16B từ AUTHORIZATION_CHAR (5e9a2c71): 15B nonce + 1B status
-  ///   3. Ghi 16B auth response lên CHÍNH char đó
-  ///   4. Đọc lại — status byte 0x01 = xe chấp nhận, 0x00 = từ chối
-  ///   5. deriveSessionKey với nonce mới đọc được sau khi chấp nhận
-  ///   6. Protected-write password ASCII lên bikeSerial (counter 0)
-  ///   7. Ghi pairingToken UTF-8 lên sessionUuid (87efab0d)
-  ///   8. Protected-write password lần 2 (counter 1)
-  ///
-  /// ⚠️ Bước 3-4 hiện sẽ THẤT BẠI trên xe thật: công thức auth response chưa
-  /// crack được (computeAuthResponse là placeholder). Flow dừng an toàn ngay
-  /// khi status != 0x01 — không spam ghi, không gửi lệnh khi chưa xác thực.
-  /// Thực thi xác thực Legacy Auth cho firmware cũ (< SECURE_FW_THRESHOLD / Weaver / Quantum đời đầu)
+  /// Thực thi xác thực Legacy Auth cho firmware cũ (< SECURE_FW_THRESHOLD) trên `4cb05df8`.
   Future<bool> _executeLegacyHandshake({
     required BluetoothCharacteristic legacyAuthChar,
     required String password,
@@ -4591,25 +4145,32 @@ class BleController extends Notifier<BleState> {
     });
 
     try {
-      // 1. Đọc 16 byte challenge từ LEGACY_APP_AUTH (c75ebe03)
+      // 1. Đọc 16 byte challenge từ LEGACY_APP_AUTH (4cb05df8) qua _commandQueue
       List<int> challenge = Uint8List(0);
       try {
-        challenge = await legacyAuthChar
-            .read()
-            .timeout(const Duration(milliseconds: 1000), onTimeout: () => Uint8List(0));
+        challenge = await _enqueueGatt(
+          () => legacyAuthChar.read().timeout(
+            const Duration(milliseconds: 1000),
+            onTimeout: () => Uint8List(0),
+          ),
+          timeout: const Duration(milliseconds: 1500),
+        );
       } catch (e) {
         if (_isAuthError(e) && targetDevice != null) {
           await _ensureBonded(targetDevice, reason: 'legacy auth cần link mã hoá');
           try {
-            challenge = await legacyAuthChar
-                .read()
-                .timeout(const Duration(milliseconds: 1000), onTimeout: () => Uint8List(0));
+            challenge = await _enqueueGatt(
+              () => legacyAuthChar.read().timeout(
+                const Duration(milliseconds: 1000),
+                onTimeout: () => Uint8List(0),
+              ),
+              timeout: const Duration(milliseconds: 1500),
+            );
           } catch (_) {}
         }
       }
 
       BleLogger.instance.event('legacy_handshake_challenge', {
-        'hex': BleLogger.hex(challenge),
         'len': challenge.length,
       });
 
@@ -4626,32 +4187,35 @@ class BleController extends Notifier<BleState> {
         challenge16: Uint8List.fromList(challenge),
       );
 
-      BleLogger.instance.event('legacy_handshake_write_resp', {
-        'resp_hex': BleLogger.hex(response16),
-      });
-
-      // 2. Ghi 16 byte response lên c75ebe03
-      await legacyAuthChar
-          .write(response16, withoutResponse: false)
-          .timeout(const Duration(milliseconds: 1000));
+      // 2. Ghi 16 byte response lên 4cb05df8 qua _commandQueue
+      await _enqueueGatt(
+        () => legacyAuthChar
+            .write(response16, withoutResponse: false)
+            .timeout(const Duration(milliseconds: 1000)),
+        timeout: const Duration(milliseconds: 1500),
+      );
 
       await Future.delayed(const Duration(milliseconds: 60));
 
       // 3. Đọc lại để kiểm tra xác thực
-      final verify = await legacyAuthChar
-          .read()
-          .timeout(const Duration(milliseconds: 1000), onTimeout: () => Uint8List(0));
+      final verify = await _enqueueGatt(
+        () => legacyAuthChar.read().timeout(
+          const Duration(milliseconds: 1000),
+          onTimeout: () => Uint8List(0),
+        ),
+        timeout: const Duration(milliseconds: 1500),
+      );
 
       final isSuccess = verify.isNotEmpty &&
           (verify.length >= 16 ? verify[15] == Gatt.authStatusOk : verify[0] != 0);
 
       BleLogger.instance.event('legacy_handshake_verify', {
-        'hex': BleLogger.hex(verify),
+        'len': verify.length,
         'success': isSuccess,
       });
 
       if (isSuccess) {
-        _sessionKey = null; // Legacy không dùng HKDF session stream cipher
+        _sessionKey = null;
         state = state.copyWith(
           phase: BlePhase.connected,
           isAuthorized: true,
@@ -4669,6 +4233,29 @@ class BleController extends Notifier<BleState> {
     }
   }
 
+  /// Quy trình xác thực 2 yếu tố xác định (100% deterministic) theo đúng `BLEAuth.cpp`
+  /// của stock firmware `1.14.0`, `1.14.1`, `1.15.0`:
+  ///
+  /// - Tạm dừng `_pollTimer` trong suốt phiên auth/resync và tuần tự hóa toàn bộ GATT
+  ///   read/write qua `_commandQueue`.
+  /// - KHÔNG bỏ qua auth trên kết nối mới (firmware luôn reset `isAuthenticated`,
+  ///   `isAppVerified`, `sessionKey`, `writeCounter`, `readCounter` mỗi `onConnect`).
+  /// - **Flow A (Reconnect — có mật khẩu đã lưu, KHÔNG cần NFC):**
+  ///   1. `READ c8eaf27b` → 4B `u32le`, `challenge = u32le >>> 1`.
+  ///   2. `WRITE c8eaf27b` ← 64B lowercase hex `SHA256(decimal(challenge) + pw)`.
+  ///   3. `READ c8eaf27b` → xác nhận `(u32le & 1) == 1` (`isAuthenticated == 1`).
+  ///   4. `READ 5e9a2c71` → lưu `preWriteNonce15 = bytes[0..14]`.
+  ///   5. `WRITE 5e9a2c71` ← 16B `HMAC-SHA256(versionUUID, 'DBauth' || preWriteNonce15)[0..15]`.
+  ///   6. Xác nhận `isAppVerified == 1` bằng `READ 91e84eb0 == [0x01]` (KHÔNG ghi đè `preWriteNonce15`!).
+  ///   7. Derive `sessionKey = HKDF(versionUUID || pw, salt = preWriteNonce15, info = 'DBsess1')`.
+  ///   8. Xác minh nghiêm ngặt gói Dashboard 41B: kiểm tra giới hạn vật lý + `readCounter` đơn điệu
+  ///      (KHÔNG ghi đồng hồ `44e2bde6`, KHÔNG dùng oracle `c2 != c1`).
+  /// - **Flow B (First-Time Pairing — đăng ký mật khẩu mới ≤20B ASCII trong cửa sổ NFC):**
+  ///   1. `READ 5e9a2c71` → `nonce15A`; `WRITE 5e9a2c71` ← HMAC → `isAppVerified = 1`.
+  ///   2. `WRITE c8eaf27b` ← `newPw` (≤20B ASCII); `READ c8eaf27b` → xác nhận `isAuthenticated == 1`.
+  ///   3. `READ 5e9a2c71` → lưu `nonce15B`; `WRITE 5e9a2c71` ← HMAC → xe derive `sessionKey` với `nonce15B`.
+  ///   4. Xác nhận `READ 91e84eb0 == [0x01]`, derive `sessionKey` bằng `nonce15B`, xác minh Dashboard 41B,
+  ///      lưu `newPw` vào `FlutterSecureStorage`.
   Future<bool> authenticateSession({
     BluetoothDevice? targetDevice,
     List<BluetoothCharacteristic>? chars,
@@ -4682,451 +4269,422 @@ class BleController extends Notifier<BleState> {
 
     final dev = targetDevice ?? state.device;
 
-    final token = (pairingToken?.isNotEmpty ?? false)
-        ? pairingToken!
-        : Gatt.defaultPairingToken;
-    final prefs = await _prefs;
-    final perBikePw = (dev != null)
-        ? await VehicleStorageService.instance.getBikePassword(dev.remoteId.str)
-        : null;
-    final legacyStored = prefs.getString(_kBikePassword);
+    // Tạm dừng poll timer trong suốt quá trình auth/resync để tránh xung đột GATT
+    final hadPollTimer = _pollTimer != null;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _authInProgress = true;
 
-    // Thu thập danh sách mật khẩu ứng viên (candidates):
-    // 1. Password truyền vào trực tiếp (nếu có)
-    // 2. Mật khẩu lưu theo remoteId của xe (perBikePw)
-    // 3. Mật khẩu lưu trong prefs legacy (_kBikePassword)
-    // 4. Mật khẩu từ tất cả các xe đã lưu trong garage (cực kỳ quan trọng trên iOS khi remoteId là NSUUID ngẫu nhiên)
-    final candidatePasswords = <String>{};
-    if (password != null && password.isNotEmpty) candidatePasswords.add(password);
-    if (perBikePw != null && perBikePw.isNotEmpty) candidatePasswords.add(perBikePw);
-    if (legacyStored != null && legacyStored.isNotEmpty) candidatePasswords.add(legacyStored);
     try {
-      final savedBikes = await VehicleStorageService.instance.loadSavedBikes();
-      for (final b in savedBikes) {
-        if (b.password != null && b.password!.isNotEmpty) {
-          candidatePasswords.add(b.password!);
+      if (effectiveChars.isEmpty) {
+        BleLogger.instance.event('auto_handshake_err', {'error': 'Danh sách characteristics rỗng'});
+        return false;
+      }
+
+      BluetoothCharacteristic? find(String uuid) {
+        final clean = uuid.toLowerCase().replaceAll('-', '');
+        for (final c in effectiveChars) {
+          if (c.uuid.str128.toLowerCase().replaceAll('-', '') == clean) return c;
+        }
+        return null;
+      }
+
+      Future<List<int>> qRead(
+        BluetoothCharacteristic c, {
+        int timeoutMs = 1000,
+      }) async {
+        try {
+          return await _enqueueGatt(
+            () => c.read().timeout(
+              Duration(milliseconds: timeoutMs),
+              onTimeout: () => Uint8List(0),
+            ),
+            timeout: Duration(milliseconds: timeoutMs + 500),
+          );
+        } catch (e) {
+          if (_isAuthError(e) && dev != null) {
+            await _ensureBonded(dev, reason: 'auth GATT yêu cầu link mã hoá');
+            return await _enqueueGatt(
+              () => c.read().timeout(
+                Duration(milliseconds: timeoutMs),
+                onTimeout: () => Uint8List(0),
+              ),
+              timeout: Duration(milliseconds: timeoutMs + 500),
+            );
+          }
+          rethrow;
         }
       }
-    } catch (_) {}
 
-    final hasStoredPassword = candidatePasswords.isNotEmpty;
-    // PIN ưu tiên: password truyền vào (nếu có) -> candidate đầu tiên -> rỗng
-    var pin = (password != null && password.isNotEmpty)
-        ? password
-        : (hasStoredPassword ? candidatePasswords.first : '');
-
-    BleLogger.instance.event('auto_handshake_start', {
-      'token': token,
-      'pin': pin,
-      'candidates_count': candidatePasswords.length,
-      'chars_count': effectiveChars.length,
-      'has_stored': hasStoredPassword,
-      'force_register': forceRegister,
-    });
-
-    if (effectiveChars.isEmpty) {
-      BleLogger.instance.event('auto_handshake_err', {'error': 'Danh sách characteristics rỗng'});
-      return false;
-    }
-
-    BluetoothCharacteristic? find(String uuid) {
-      final clean = uuid.toLowerCase().replaceAll('-', '');
-      for (final c in effectiveChars) {
-        if (c.uuid.str128.toLowerCase().replaceAll('-', '') == clean) return c;
+      Future<void> qWrite(
+        BluetoothCharacteristic c,
+        List<int> data, {
+        int timeoutMs = 1000,
+      }) async {
+        try {
+          await _enqueueGatt(
+            () => c.write(data, withoutResponse: false).timeout(
+              Duration(milliseconds: timeoutMs),
+            ),
+            timeout: Duration(milliseconds: timeoutMs + 500),
+          );
+        } catch (e) {
+          if (_isAuthError(e) && dev != null) {
+            await _ensureBonded(dev, reason: 'auth write yêu cầu link mã hoá');
+            await _enqueueGatt(
+              () => c.write(data, withoutResponse: false).timeout(
+                Duration(milliseconds: timeoutMs),
+              ),
+              timeout: Duration(milliseconds: timeoutMs + 500),
+            );
+            return;
+          }
+          rethrow;
+        }
       }
-      return null;
-    }
 
-    try {
+      // Đọc firmware version từ d1da175e nếu chưa có trong state
+      var fwVersion = state.firmwareVersion;
+      if (fwVersion == null || fwVersion.trim().isEmpty) {
+        final fwChar = find(Gatt.firmwareVersion);
+        if (fwChar != null) {
+          try {
+            final fwRaw = await qRead(fwChar, timeoutMs: 1200);
+            final parsed = BleLogger.tryUtf8(fwRaw)?.trim();
+            if (parsed != null && parsed.isNotEmpty) {
+              fwVersion = parsed;
+              state = state.copyWith(firmwareVersion: fwVersion);
+            }
+          } catch (_) {}
+        }
+      }
+
+      // Tra cứu versionUUID (pairingToken): override > map theo firmwareVersion
+      final storedOverride = state.pairingTokenOverride ??
+          await VehicleStorageService.instance.getPairingTokenOverride();
+      final token = resolvePairingToken(
+        explicitToken: pairingToken,
+        overrideToken: storedOverride,
+        firmwareVersion: fwVersion,
+      );
+
+      if (token == null) {
+        final errMsg =
+            'Firmware xe "$fwVersion" chưa có Pairing Token tương ứng trong app. '
+            'Vui lòng nhập Pairing Token tùy chỉnh trong Cài đặt để kết nối firmware mới.';
+        BleLogger.instance.event('auto_handshake_unknown_firmware', {
+          'firmware_version': fwVersion,
+        });
+        state = state.copyWith(
+          isAuthorized: false,
+          sessionKey: null,
+          message: errMsg,
+        );
+        return false;
+      }
+
+      // Thu thập mật khẩu ứng viên từ FlutterSecureStorage (KHÔNG đọc plaintext SharedPreferences)
+      final candidatePasswords = <String>{};
+      if (password != null && password.isNotEmpty) candidatePasswords.add(password);
+      if (dev != null) {
+        final perBikePw =
+            await VehicleStorageService.instance.getBikePassword(dev.remoteId.str);
+        if (perBikePw != null && perBikePw.isNotEmpty) {
+          candidatePasswords.add(perBikePw);
+        }
+      }
+      final allStoredPws =
+          await VehicleStorageService.instance.getAllStoredPasswords();
+      candidatePasswords.addAll(allStoredPws);
+
+      final hasStoredPassword = candidatePasswords.isNotEmpty;
+
+      BleLogger.instance.event('auto_handshake_start', {
+        'firmware_version': fwVersion ?? 'unknown',
+        'has_override_token': storedOverride != null && storedOverride.isNotEmpty,
+        'candidates_count': candidatePasswords.length,
+        'chars_count': effectiveChars.length,
+        'has_stored': hasStoredPassword,
+        'force_register': forceRegister,
+      });
+
       final authChar = find(Gatt.authorizationChar);
       final legacyAuthChar = find(Gatt.legacyAppAuthChar);
       final appAuthChar = find(Gatt.appAuthChar);
+      final verifiedFlagChar = find(Gatt.authFeatureFlagChar);
+      final dashChar = find(Gatt.dashboardCharacteristic);
 
-      // Nếu xe không có authChar (5e9a2c71) hoặc là dòng Weaver (chỉ có cổng legacy c75ebe03)
+      // Legacy Auth CHỈ kích hoạt khi hoàn toàn không có 5e9a2c71 mà chỉ có 4cb05df8
       if (authChar == null && legacyAuthChar != null) {
         BleLogger.instance.event('auto_handshake_route', {'engine': 'legacy_auth'});
+        final legacyPw = candidatePasswords.isNotEmpty ? candidatePasswords.first : '';
         return await _executeLegacyHandshake(
           legacyAuthChar: legacyAuthChar,
-          password: pin,
+          password: legacyPw,
           targetDevice: dev,
         );
       }
 
-      if (authChar == null) {
-        BleLogger.instance.event('auto_handshake_err',
-            {'error': 'Không tìm thấy AUTHORIZATION_CHAR (5e9a2c71) hoặc LEGACY_APP_AUTH (c75ebe03)'});
+      if (authChar == null || appAuthChar == null) {
+        BleLogger.instance.event('auto_handshake_err', {
+          'error': 'Thiếu AUTHORIZATION_CHAR (5e9a2c71) hoặc APP_AUTH_CHAR (c8eaf27b)',
+        });
         return false;
       }
 
-      // ===== BƯỚC 1: Đọc 5e9a2c71 (authChar) trước tiên để kiểm tra trạng thái phiên trên xe =====
-      List<int> nonce1 = Uint8List(0);
-      try {
-        nonce1 = await authChar
-            .read()
-            .timeout(const Duration(milliseconds: 800), onTimeout: () => Uint8List(0));
-      } catch (e) {
-        if (_isAuthError(e)) {
-          if (dev != null) {
-            await _ensureBonded(dev, reason: 'auth char cần link mã hoá');
-            try {
-              nonce1 = await authChar
-                  .read()
-                  .timeout(const Duration(milliseconds: 800), onTimeout: () => Uint8List(0));
-            } catch (_) {}
+      /// Helper: đọc `5e9a2c71` lấy `preWriteNonce15`, ghi HMAC(token, 'DBauth' || preWriteNonce15),
+      /// và xác nhận `isAppVerified == 1` qua `READ 91e84eb0 == [0x01]` (KHÔNG ghi đè `preWriteNonce15`!).
+      Future<Uint8List?> performAppVerifyExchange() async {
+        final raw16 = await qRead(authChar, timeoutMs: 1000);
+        if (raw16.length != 16) {
+          BleLogger.instance.event('auto_handshake_nonce_len_err', {'len': raw16.length});
+          return null;
+        }
+        final preWriteNonce15 = Uint8List.fromList(raw16.sublist(0, 15));
+        final resp16 = BikeSessionCrypto.computeAuthResponse(
+          pairingToken: token,
+          nonce15: preWriteNonce15,
+        );
+        await qWrite(authChar, resp16, timeoutMs: 1000);
+        await Future.delayed(const Duration(milliseconds: 60));
+
+        // Ưu tiên xác nhận qua READ 91e84eb0 == [0x01] để không làm xe xoay lại nonce15
+        bool verified = false;
+        if (verifiedFlagChar != null) {
+          try {
+            final flagRaw = await qRead(verifiedFlagChar, timeoutMs: 800);
+            verified = flagRaw.isNotEmpty && flagRaw[0] == Gatt.authStatusOk;
+            BleLogger.instance.event('auto_handshake_app_verified_flag', {
+              'verified': verified,
+              'len': flagRaw.length,
+            });
+          } catch (e) {
+            BleLogger.instance.event('auto_handshake_flag_read_err', {'error': '$e'});
           }
         } else {
-          BleLogger.instance.event('auto_handshake_step1_warn', {'error': '$e'});
+          // Fallback nếu 91e84eb0 không tồn tại: đọc byte[15] của 5e9a2c71 và BỎ QUA nonce mới!
+          final post = await qRead(authChar, timeoutMs: 800);
+          verified = post.length == 16 && post[15] == Gatt.authStatusOk;
+          BleLogger.instance.event('auto_handshake_app_verified_fallback', {
+            'verified': verified,
+          });
         }
+        return verified ? preWriteNonce15 : null;
       }
 
-      BleLogger.instance.event('auto_handshake_challenge',
-          {'hex': BleLogger.hex(nonce1), 'len': nonce1.length});
-      if (nonce1.length != 16) {
-        BleLogger.instance.event('auto_handshake_err',
-            {'error': 'Nonce phải 16B, nhận ${nonce1.length}'});
-        return false;
-      }
-      var nonce15 = Uint8List.fromList(nonce1.sublist(0, 15));
-      final status1 = nonce1[15];
-      BleLogger.instance.event('auto_handshake_status', {
-        'status': status1,
-        'note': status1 == Gatt.authStatusOk ? 'đã auth từ trước' : 'chưa auth'
-      });
-
-      Uint8List? acceptedNonce;
-
-      if (status1 == Gatt.authStatusOk && !forceRegister) {
-        // FAST-PATH: Xe đã chấp nhận xác thực từ trước -> giữ nguyên nonce1, KHÔNG ghi lại 5e9a2c71
-        acceptedNonce = Uint8List.fromList(nonce1);
-        _lastAuthNonce15 = nonce15;
-        BleLogger.instance.event('auto_handshake_fast_path', {'hex': BleLogger.hex(nonce1)});
-      } else {
-        // SLOW-PATH (status1 == 0x00 hoặc forceRegister):
-        // ===== BƯỚC 1.5: Giải Challenge-Response SHA-256 trên c8eaf27b (appAuthChar) =====
-        if (candidatePasswords.isNotEmpty && appAuthChar != null && !forceRegister) {
-          try {
-            final challengeRaw = await appAuthChar
-                .read()
-                .timeout(const Duration(milliseconds: 600), onTimeout: () => Uint8List(0));
-            BleLogger.instance.event('auto_handshake_app_auth_read', {
-              'hex': BleLogger.hex(challengeRaw),
-              'len': challengeRaw.length,
-            });
-            if (challengeRaw.length >= 4) {
-              for (final candidatePw in candidatePasswords) {
-                final respHex = BikeSessionCrypto.computeAppAuthChallengeResponse(
-                  challengeRaw: challengeRaw,
-                  password: candidatePw,
-                );
-                BleLogger.instance.event('auto_handshake_app_auth_solve', {
-                  'respHex': respHex,
-                  'candidate_pw': candidatePw,
-                });
-                await appAuthChar
-                    .write(ascii.encode(respHex), withoutResponse: false)
-                    .timeout(const Duration(milliseconds: 800));
-                // Delay ngắn như capture btsnoop (~40-50ms)
-                await Future.delayed(const Duration(milliseconds: 50));
-                try {
-                  final ack = await appAuthChar
-                      .read()
-                      .timeout(const Duration(milliseconds: 600), onTimeout: () => Uint8List(0));
-                  final isVerified = ack.isNotEmpty && (ack[0] & 1) == 1;
-                  BleLogger.instance.event('auto_handshake_app_auth_ack', {
-                    'hex': BleLogger.hex(ack),
-                    'verified': isVerified,
-                  });
-                  if (isVerified) {
-                    pin = candidatePw;
-                    break;
-                  }
-                } catch (_) {}
-              }
-            }
-          } catch (e) {
-            BleLogger.instance.event('auto_handshake_app_auth_error', {'error': '$e'});
-          }
-        }
-
-        // ===== BƯỚC 3+4: ghi auth response, đọc lại kiểm status =====
-        const maxAttempts = 3;
-        for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-          if (attempt > 1) {
-            final fresh = await authChar
-                .read()
-                .timeout(const Duration(milliseconds: 800), onTimeout: () => Uint8List(0));
-            BleLogger.instance.event('auto_handshake_challenge',
-                {'attempt': attempt, 'hex': BleLogger.hex(fresh)});
-            if (fresh.length == 16) {
-              nonce15 = Uint8List.fromList(fresh.sublist(0, 15));
-            }
-          }
-          final resp = BikeSessionCrypto.computeAuthResponse(
-            pairingToken: token,
-            nonce15: nonce15,
-          );
-
-          await authChar
-              .write(resp, withoutResponse: false)
-              .timeout(const Duration(milliseconds: 800));
-          BleLogger.instance.event('auto_handshake_response_sent',
-              {'attempt': attempt, 'hex': BleLogger.hex(resp)});
-
-          await Future.delayed(const Duration(milliseconds: 120));
-
-          final post = await authChar
-              .read()
-              .timeout(const Duration(milliseconds: 800), onTimeout: () => Uint8List(0));
-          BleLogger.instance.event('auto_handshake_post_status',
-              {'hex': BleLogger.hex(post)});
-          if (post.length == 16 && post[15] == Gatt.authStatusOk) {
-            acceptedNonce = Uint8List.fromList(post);
-            _lastAuthNonce15 = Uint8List.fromList(post.sublist(0, 15));
-            break;
-          }
-          if (attempt < maxAttempts) {
-            await Future.delayed(
-                Duration(milliseconds: attempt == 1 ? 300 : 1200));
-          }
-        }
-      }
-
-      if (acceptedNonce == null) {
-        BleLogger.instance.event('auto_handshake_rejected', {
-          'note': 'xe giữ status 0x00 — token hoặc challenge auth chưa được chấp nhận',
-        });
-        state = state.copyWith(
-          isAuthorized: false,
-          message: hasStoredPassword
-              ? 'Xe từ chối xác thực (status 00) — vui lòng quẹt thẻ NFC vào xe nếu đổi điện thoại'
-              : 'Xe từ chối xác thực (status 00) — vui lòng quẹt thẻ NFC vào xe để ghép nối lần đầu',
-        );
-        return false;
-      }
-
-      if (dev != null) {
-        await _ensureBonded(dev, reason: 'xác thực thành công, thiết lập bond');
-      }
-
-      // ===== BƯỚC 5: chiến lược password — SELF-REGISTER fallback như app gốc =====
-      final saltNonce = nonce15;
-      final dash = find(Gatt.dashboardCharacteristic);
-      final serialChar = find(Gatt.bikeSerial);
-      int ctr(List<int> r) => r.length >= 4
-          ? r[0] | (r[1] << 8) | (r[2] << 16) | (r[3] << 24)
-          : -1;
-
-      Future<bool> tryPassword(String label, String pw, Uint8List salt) async {
-        final sk = BikeSessionCrypto.deriveSessionKey(
-          pairingToken: token, password: pw, challenge: salt);
-        BleLogger.instance.event('auto_handshake_try_password',
-            {'candidate': label, 'key8': BleLogger.hex(sk.sublist(0, 8))});
-        if (serialChar != null) {
-          // Đính chính RE2: 44e2bde6 là CURRENT_TIME_CHAR (nhận số giây trong ngày 0..86399).
-          // Trong btsnoop 16:16:47, app gốc gửi "58607" (= 16*3600 + 16*60 + 47) ở counter 0
-          // để đồng bộ giờ ngay khi mở phiên, KHÔNG phải gửi chuỗi password thô (gửi pw chữ cái
-          // sẽ làm atoi() trên xe đặt lại giờ Taplo về 00:00).
-          final now = DateTime.now();
-          final secondsOfDay =
-              ((now.hour * 3600) + (now.minute * 60) + now.second).toString();
-          final frame = BikeSessionCrypto.buildProtectedWrite(
-            sessionKey: sk,
-            counter: _writeCounter++,
-            characteristicUuid: Gatt.timeSyncChar,
-            data: secondsOfDay.codeUnits,
-          );
-          await serialChar
-              .write(frame, withoutResponse: false)
-              .timeout(const Duration(milliseconds: 800));
-          BleLogger.instance.event('auto_handshake_time_sync_probe',
-              {'candidate': label, 'seconds_of_day': secondsOfDay, 'hex': BleLogger.hex(frame)});
-        }
-        if (dash == null) return false;
+      /// Helper: xác minh sessionKey nghiêm ngặt qua 2 lần đọc Dashboard 41B
+      /// (KHÔNG ghi `44e2bde6`, KHÔNG chấp nhận chỉ vì `c2 != c1`).
+      Future<bool> verifySessionWithDashboard(Uint8List sk) async {
+        if (dashChar == null) return false;
         try {
-          await Future.delayed(const Duration(milliseconds: 100));
-          final r1 = await dash
-              .read()
-              .timeout(const Duration(milliseconds: 1000), onTimeout: () => Uint8List(0));
-          var live = _isValidTelemetry(sk, r1);
-          final c1 = ctr(r1);
-          var c2 = c1;
-          if (!live) {
-            // Chu kỳ phát telemetry của xe là 1Hz (1000ms), cần chờ >= 1100ms để counter xe nhảy số
-            await Future.delayed(const Duration(milliseconds: 1100));
-            final r2 = await dash
-                .read()
-                .timeout(const Duration(milliseconds: 1000), onTimeout: () => Uint8List(0));
-            c2 = ctr(r2);
-            live = _isValidTelemetry(sk, r2) || (c1 >= 0 && c2 != c1);
+          await Future.delayed(const Duration(milliseconds: 80));
+          final r1 = await qRead(dashChar, timeoutMs: 1200);
+          final c1 = BikeSessionCrypto.extractReadCounter(r1);
+          final v1 = _isValidTelemetry(sk, r1);
+          if (!v1) {
+            // Thử đọc thêm 1 gói sau 150ms trong trường hợp gói đầu chưa sẵn sàng
+            await Future.delayed(const Duration(milliseconds: 150));
+            final rRetry = await qRead(dashChar, timeoutMs: 1200);
+            final cRetry = BikeSessionCrypto.extractReadCounter(rRetry);
+            final vRetry = _isValidTelemetry(
+              sk,
+              rRetry,
+              previousCounter: c1 >= 0 ? c1 : null,
+            );
+            BleLogger.instance.event('auto_handshake_session_verify', {
+              'c1': c1,
+              'c2': cRetry,
+              'valid': vRetry,
+            });
+            return vRetry;
           }
-          BleLogger.instance.event('auto_handshake_session_check',
-              {'candidate': label, 'password': pw, 'counter1': c1,
-               'counter2': c2, 'session_live': live,
-               'telemetry_valid': live,
-               'salt': BleLogger.hex(salt), 'sk': BleLogger.hex(sk)});
-          return live;
-        } catch (_) {
+
+          // Đọc gói thứ 2 để xác nhận readCounter tăng đơn điệu + telemetry vẫn hợp lệ
+          await Future.delayed(const Duration(milliseconds: 120));
+          final r2 = await qRead(dashChar, timeoutMs: 1200);
+          final c2 = BikeSessionCrypto.extractReadCounter(r2);
+          final v2 = _isValidTelemetry(sk, r2, previousCounter: c1);
+          BleLogger.instance.event('auto_handshake_session_verify', {
+            'c1': c1,
+            'c2': c2,
+            'valid': v1 && v2,
+          });
+          return v1 && v2;
+        } catch (e) {
+          BleLogger.instance.event('auto_handshake_session_verify_err', {'error': '$e'});
           return false;
         }
       }
 
-      var live = false;
-      var livePw = '';
+      bool live = false;
+      String livePw = '';
       Uint8List? liveKey;
 
-      // (a) Thử lần lượt các ứng viên mật khẩu (candidatePasswords)
-      for (final cand in candidatePasswords) {
-        if (live) break;
-        _writeCounter = 0;
-        _dashboardFailStreak = 0;
-        live = await tryPassword('candidate "$cand"', cand, saltNonce);
-        if (!live) {
-          _writeCounter = 0;
-          _dashboardFailStreak = 0;
-          final postNonce15 = Uint8List.fromList(acceptedNonce.sublist(0, 15));
-          live = await tryPassword('candidate "$cand" (postNonce)', cand, postNonce15);
-          if (live) {
-            livePw = cand;
-            liveKey = _sessionKeyOf(token, cand, postNonce15);
-            await prefs.setString(_kBikePassword, cand);
-            if (dev != null) {
-              await VehicleStorageService.instance.setBikePassword(dev.remoteId.str, cand);
-            }
-          }
-        } else {
-          livePw = cand;
-          liveKey = _sessionKeyOf(token, cand, saltNonce);
-          await prefs.setString(_kBikePassword, cand);
-          if (dev != null) {
-            await VehicleStorageService.instance.setBikePassword(dev.remoteId.str, cand);
-          }
-        }
-      }
+      // =========================================================================
+      // FLOW A — RECONNECT (đã có mật khẩu lưu, KHÔNG cần NFC)
+      // =========================================================================
+      if (hasStoredPassword && !forceRegister) {
+        BleLogger.instance.event('auto_handshake_flow', {'flow': 'A_reconnect'});
+        String? matchedPw;
+        var challengeRaw = await qRead(appAuthChar, timeoutMs: 1000);
 
-      // (c) SELF-REGISTER: Chỉ cho phép tự động khi chưa từng có password lưu (!hasStoredPassword)
-      // hoặc khi người dùng bấm nút Force Register (forceRegister == true)
-      if (!live && appAuthChar != null && (!hasStoredPassword || forceRegister)) {
-        final newPw = pin.isNotEmpty ? pin : () {
-          const chars =
-              'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-          final rng = Random.secure();
-          return List.generate(12, (_) => chars[rng.nextInt(chars.length)]).join();
-        }();
-        BleLogger.instance.event('auto_handshake_register_password',
-            {'new_password': newPw, 'is_fallback': hasStoredPassword});
-        try {
-          await appAuthChar
-              .write(newPw.codeUnits, withoutResponse: false)
-              .timeout(const Duration(milliseconds: 800));
-          await Future.delayed(const Duration(milliseconds: 80));
-          await appAuthChar
-              .write(newPw.codeUnits, withoutResponse: false)
-              .timeout(const Duration(milliseconds: 800));
-          await Future.delayed(const Duration(milliseconds: 80));
-          try {
-            final ack = await appAuthChar
-                .read()
-                .timeout(const Duration(milliseconds: 600), onTimeout: () => Uint8List(0));
-            BleLogger.instance.event('auto_handshake_register_ack',
-                {'hex': BleLogger.hex(ack)});
-          } catch (_) {}
-        } catch (e) {
-          BleLogger.instance.event('auto_handshake_register_error',
-              {'error': '$e'});
-        }
-
-        // Re-auth với nonce mới → derive với password vừa đăng ký
-        await Future.delayed(const Duration(milliseconds: 150));
-        final nonce2 = await authChar
-            .read()
-            .timeout(const Duration(milliseconds: 800), onTimeout: () => Uint8List(0));
-        if (nonce2.length == 16) {
-          final n2 = Uint8List.fromList(nonce2.sublist(0, 15));
-          final resp2 = BikeSessionCrypto.computeAuthResponse(
-              pairingToken: token, nonce15: n2);
-          await authChar
-              .write(resp2, withoutResponse: false)
-              .timeout(const Duration(milliseconds: 800));
-          await Future.delayed(const Duration(milliseconds: 120));
-          final post2 = await authChar
-              .read()
-              .timeout(const Duration(milliseconds: 800), onTimeout: () => Uint8List(0));
-          final ok2 = post2.length == 16 && post2[15] == Gatt.authStatusOk;
-          BleLogger.instance.event('auto_handshake_reauth',
-              {'post_status': BleLogger.hex(post2), 'ok': ok2});
-          if (ok2) {
-            if (post2.length == 16) {
-              _lastAuthNonce15 = Uint8List.fromList(post2.sublist(0, 15));
-            }
-            final sk2 = _sessionKeyOf(token, newPw, n2);
-            BleLogger.instance.event('auto_handshake_session_key', {
-              'salt_nonce2': BleLogger.hex(n2),
-              'session_key': BleLogger.hex(sk2),
-              'password': newPw,
+        if (challengeRaw.length >= 4) {
+          for (final candidatePw in candidatePasswords) {
+            final hex64 = BikeSessionCrypto.computeAppAuthChallengeResponse(
+              challengeRaw: challengeRaw,
+              password: candidatePw,
+            );
+            await qWrite(appAuthChar, ascii.encode(hex64), timeoutMs: 1000);
+            await Future.delayed(const Duration(milliseconds: 50));
+            final ack = await qRead(appAuthChar, timeoutMs: 1000);
+            final isAuth = ack.length >= 4 && (ack[0] & 1) == 1;
+            BleLogger.instance.event('auto_handshake_flow_a_auth_check', {
+              'authenticated': isAuth,
             });
+            if (isAuth) {
+              matchedPw = candidatePw;
+              break;
+            }
+            if (ack.length >= 4) {
+              challengeRaw = ack;
+            }
+          }
+        }
+
+        if (matchedPw != null) {
+          // Bước A4..A7: trao đổi 5e9a2c71 với pre-write nonce15 và xác nhận qua 91e84eb0
+          final preWriteNonce15 = await performAppVerifyExchange();
+          if (preWriteNonce15 != null) {
+            final sk = BikeSessionCrypto.deriveSessionKey(
+              pairingToken: token,
+              password: matchedPw,
+              challenge: preWriteNonce15,
+            );
             _writeCounter = 0;
             _dashboardFailStreak = 0;
-            live = await tryPassword('self-registered', newPw, n2);
+            live = await verifySessionWithDashboard(sk);
             if (live) {
-              livePw = newPw;
-              liveKey = _sessionKeyOf(token, newPw, n2);
-              await prefs.setString(_kBikePassword, newPw);
-              if (dev != null) {
-                await VehicleStorageService.instance.setBikePassword(dev.remoteId.str, newPw);
-              }
+              livePw = matchedPw;
+              liveKey = sk;
             }
           }
         }
       }
 
-      // Token lên 87efab0d nếu session sống (đồng bộ giờ 44e2bde6 đã thực hiện trong tryPassword)
-      if (live && liveKey != null) {
-        if (livePw.isNotEmpty) {
-          await prefs.setString(_kBikePassword, livePw);
-          if (dev != null) {
-            unawaited(VehicleStorageService.instance.setBikePassword(dev.remoteId.str, livePw));
+      // =========================================================================
+      // FLOW B — FIRST-TIME PAIRING (đăng ký mật khẩu mới, cần cửa sổ NFC)
+      // =========================================================================
+      if (!live && (!hasStoredPassword || forceRegister)) {
+        BleLogger.instance.event('auto_handshake_flow', {'flow': 'B_first_pair'});
+
+        // Bước B1: xác minh ứng dụng trước (isAppVerified = 1)
+        final nonceA = await performAppVerifyExchange();
+        if (nonceA == null) {
+          state = state.copyWith(
+            isAuthorized: false,
+            sessionKey: null,
+            message:
+                'Xe từ chối xác thực ứng dụng (Pairing Token không khớp với firmware ${fwVersion ?? "hiện tại"}).',
+          );
+          return false;
+        }
+
+        // Bước B2: ghi mật khẩu mới (≤20 ASCII) lên c8eaf27b để xe lưu NVS & bật isAuthenticated = 1
+        final rawNewPw = (password != null && password.trim().isNotEmpty)
+            ? password.trim()
+            : () {
+                const chars =
+                    'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+                final rng = Random.secure();
+                return List.generate(12, (_) => chars[rng.nextInt(chars.length)]).join();
+              }();
+        final newPw =
+            rawNewPw.length > 20 ? rawNewPw.substring(0, 20) : rawNewPw;
+
+        await qWrite(appAuthChar, ascii.encode(newPw), timeoutMs: 1000);
+        await Future.delayed(const Duration(milliseconds: 80));
+        final ack = await qRead(appAuthChar, timeoutMs: 1000);
+        final isAuth = ack.length >= 4 && (ack[0] & 1) == 1;
+        BleLogger.instance.event('auto_handshake_flow_b_register_check', {
+          'authenticated': isAuth,
+        });
+
+        if (!isAuth) {
+          state = state.copyWith(
+            isAuthorized: false,
+            sessionKey: null,
+            message:
+                'Xe chưa mở cửa sổ ghép nối — vui lòng quẹt thẻ NFC / bật xe rồi thử kết nối lại.',
+          );
+          return false;
+        }
+
+        // Bước B3: trao đổi 5e9a2c71 lần 2 -> lúc này cả 2 cờ đều = 1, xe derive sessionKey bằng nonceB!
+        await Future.delayed(const Duration(milliseconds: 60));
+        final nonceB = await performAppVerifyExchange();
+        if (nonceB != null) {
+          final sk = BikeSessionCrypto.deriveSessionKey(
+            pairingToken: token,
+            password: newPw,
+            challenge: nonceB,
+          );
+          _writeCounter = 0;
+          _dashboardFailStreak = 0;
+          live = await verifySessionWithDashboard(sk);
+          if (live) {
+            livePw = newPw;
+            liveKey = sk;
           }
         }
-        final sessionUuidChar = find(Gatt.sessionUuid);
-        if (sessionUuidChar != null) {
-          await sessionUuidChar
-              .write(token.codeUnits, withoutResponse: false)
-              .timeout(const Duration(milliseconds: 800));
-          BleLogger.instance.event('auto_handshake_uuid_sent', {'token': token});
+      }
+
+      if (live && liveKey != null) {
+        if (livePw.isNotEmpty && dev != null) {
+          await VehicleStorageService.instance
+              .setBikePassword(dev.remoteId.str, livePw);
         }
         _sessionKey = liveKey;
-        _activePassword = livePw;
-        _startKeepalive();
         state = state.copyWith(
           phase: BlePhase.connected,
           isAuthorized: true,
+          isLegacyAuth: false,
           sessionKey: liveKey,
-          lastTimeSynced: DateTime.now(),
-          message: 'SESSION HỢP LỆ — password '
-              '"$livePw" sẵn sàng điều khiển',
+          message: 'Đã xác thực phiên xe — sẵn sàng điều khiển',
         );
-
-        BleLogger.instance.event('auto_handshake_success');
+        BleLogger.instance.event('auto_handshake_success', {
+          'firmware_version': fwVersion ?? 'unknown',
+        });
         return true;
-      } else {
-        _sessionKey = null;
-        _stopKeepalive();
-        final msg = hasStoredPassword
-            ? 'Auth Phase-1 OK nhưng session chưa hợp lệ với password đã lưu. '
-              'Vui lòng quẹt thẻ NFC vào xe hoặc chọn "Quên xe" để ghép nối lại.'
-            : 'Auth Phase-1 OK nhưng session chưa hợp lệ (đăng ký '
-              'password mới chưa được xe chấp nhận) — gửi log để kiểm tra';
-        state = state.copyWith(
-          isAuthorized: false,
-          sessionKey: null,
-          message: msg,
-        );
-        BleLogger.instance.event('auto_handshake_failed_not_live');
-        return false;
       }
+
+      _sessionKey = null;
+      final msg = hasStoredPassword
+          ? 'Xác thực phiên thất bại với mật khẩu đã lưu. '
+              'Vui lòng quẹt thẻ NFC vào xe hoặc chọn "Quên xe" để ghép nối lại.'
+          : 'Không thể hoàn tất xác thực phiên xe — vui lòng quẹt thẻ NFC vào xe và thử lại.';
+      state = state.copyWith(
+        isAuthorized: false,
+        sessionKey: null,
+        message: msg,
+      );
+      BleLogger.instance.event('auto_handshake_failed_not_live', {
+        'firmware_version': fwVersion ?? 'unknown',
+      });
+      return false;
     } catch (e) {
       BleLogger.instance.event('auto_handshake_failed', {'error': '$e'});
       return false;
+    } finally {
+      _authInProgress = false;
+      if (hadPollTimer &&
+          _dashChar != null &&
+          state.phase == BlePhase.connected &&
+          _pollTimer == null) {
+        _pollTimer = Timer.periodic(
+          Duration(milliseconds: Gatt.dashboardPollMs),
+          (_) => _pollDashboard(),
+        );
+      }
     }
   }
 
@@ -5176,7 +4734,6 @@ class BleController extends Notifier<BleState> {
     );
     TripGpsTracker.instance.setBikeConnected(false);
     _cancelReconnect();
-    _stopKeepalive();
     _findBikeTimeoutTimer?.cancel();
     _findBikeTimeoutTimer = null;
     _findBikePeriodicTimer?.cancel();
@@ -5214,7 +4771,6 @@ class BleController extends Notifier<BleState> {
 
     await prefs.remove(_kLastBikeId);
     await prefs.remove(_kLastBikeName);
-    await prefs.remove(_kBikePassword);
 
     await BleLogger.instance.close();
     unawaited(ForegroundService.stop());
@@ -5258,7 +4814,6 @@ class BleController extends Notifier<BleState> {
 
         _pollTimer?.cancel(); // hết poll spam 'device is not connected'
         _pendingForceRssiRead = false;
-        _stopKeepalive();
         _notifySub?.cancel();
         _notifySub = null;
         _dashChar = null;
@@ -5478,7 +5033,6 @@ class BleController extends Notifier<BleState> {
   void _teardown() {
     _cancelTripLifecycleTimers();
     _cancelReconnect();
-    _stopKeepalive();
     _findBikeTimeoutTimer?.cancel();
     _findBikePeriodicTimer?.cancel();
     _pollTimer?.cancel();
@@ -5518,7 +5072,7 @@ class BleController extends Notifier<BleState> {
             id: devId,
             name: bikeName,
             originalAdvName: device.platformName,
-            model: _inferBikeModel(device.platformName, state.bikeModelCode),
+            model: state.bikeModel.code,
             lastConnectedAt: DateTime.now(),
             lastOdo: state.lastTelemetry?.odo,
             lastBatteryPercent: state.lastTelemetry?.percent,
@@ -5537,22 +5091,6 @@ class BleController extends Notifier<BleState> {
       activeBikeId: devId,
       bikeName: updatedBike.name,
     );
-  }
-
-  String _inferBikeModel(String platformName, String? modelCode) {
-    final lower = platformName.toLowerCase();
-    if (modelCode != null && modelCode.isNotEmpty) {
-      if (modelCode.contains('QT_S1') || modelCode.contains('QUANTUM_S1')) return 'Quantum S1';
-      if (modelCode.contains('QT') || modelCode.contains('QUANTUM')) return 'Quantum';
-      if (modelCode.contains('W_PLUS') || modelCode.contains('WEAVER_PLUS')) return 'Weaver++';
-      if (modelCode.contains('W200') || modelCode.contains('WEAVER_200')) return 'Weaver 200';
-    }
-    if (lower.contains('s1') || lower.contains('quantum s1')) return 'Quantum S1';
-    if (lower.contains('quantum')) return 'Quantum';
-    if (lower.contains('weaver++') || lower.contains('weaver plus')) return 'Weaver++';
-    if (lower.contains('weaver 200')) return 'Weaver 200';
-    if (lower.contains('weaver')) return 'Weaver';
-    return 'Quantum';
   }
 
   /// Thêm xe mới vào Garage
@@ -5629,7 +5167,6 @@ class BleController extends Notifier<BleState> {
       );
       await prefs.remove(_kLastBikeId);
       await prefs.remove(_kLastBikeName);
-      await prefs.remove(_kBikePassword);
     } else {
       state = state.copyWith(
         savedBikes: updatedList,
@@ -5659,7 +5196,6 @@ class BleController extends Notifier<BleState> {
     );
     TripGpsTracker.instance.setBikeConnected(false);
     _cancelReconnect();
-    _stopKeepalive();
     _findBikeTimeoutTimer?.cancel();
     _findBikeTimeoutTimer = null;
     _findBikePeriodicTimer?.cancel();
@@ -5694,7 +5230,6 @@ class BleController extends Notifier<BleState> {
 
     await prefs.remove(_kLastBikeId);
     await prefs.remove(_kLastBikeName);
-    await prefs.remove(_kBikePassword);
 
     await BleLogger.instance.close();
     unawaited(ForegroundService.stop());

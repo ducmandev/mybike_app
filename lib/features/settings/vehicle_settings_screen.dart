@@ -1,8 +1,7 @@
-// Vehicle Settings & Customization Screen — Cài Đặt Hiệu Năng & Cá Nhân Hóa Xe
-// Chuẩn thiết kế Kinetic Stitch EV:
-// 1. Tinh chỉnh cảm giác lái: Mức phanh tái sinh RECUP, Độ nhạy tay ga, Giới hạn tốc độ an toàn.
-// 2. Chế độ âm thanh còi tìm xe: Mẫu nhịp tiêu chuẩn, Nhịp đôi Staccato, Báo động dồn dập SOS.
-// 3. Thông tin xe & Serial khung sườn từ firmware xe (deviceSerialChar).
+// Vehicle Settings & Customization Screen — Cài Đặt & Tiện Ích Xe Dat Bike
+// 1. Thông tin xe, phiên bản firmware thật, serial khung & snapshot VESC.
+// 2. Đồng hồ taplo, khóa an toàn chống trộm, tự tắt khi đỗ, tên xe, thẻ NFC.
+// 3. Còi tìm xe đơn khi xe đang tắt máy (findBikeBeep), tự động kết nối & cấu hình nâng cao (Custom Pairing Token FW 1.16+).
 
 import 'dart:async';
 
@@ -27,10 +26,16 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
   bool _isReadingSerial = false;
   bool _isSyncingTime = false;
   bool _isRefreshingDiagnostics = false;
+  bool _isBeeping = false;
+  late final TextEditingController _pairingTokenController;
 
   @override
   void initState() {
     super.initState();
+    final initialToken = ref.read(bleProvider).pairingTokenOverride ??
+        ref.read(bleProvider.notifier).pairingTokenOverride ??
+        '';
+    _pairingTokenController = TextEditingController(text: initialToken);
     // Mở screen khi đang kết nối → đọc giá trị settings THẬT từ xe
     // (đè cache local trong prefs — giá trị xe là chuẩn).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -39,6 +44,12 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
         unawaited(ref.read(bleProvider.notifier).refreshFwSettings());
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _pairingTokenController.dispose();
+    super.dispose();
   }
 
   Future<void> _readSerial() async {
@@ -142,10 +153,10 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
           _buildAutoReconnectCard(),
           const SizedBox(height: 16),
 
-          // 6. Mẫu âm thanh còi tìm xe
-          const SectionTitle('ÂM BÁO TÌM XE'),
+          // 6. Còi tìm xe
+          const SectionTitle('CÒI TÌM XE'),
           const SizedBox(height: 10),
-          _buildSoundPatternCard(),
+          _buildFindBikeCard(),
           const SizedBox(height: 16),
 
           // 7. Nâng cao (lệnh nặng)
@@ -181,7 +192,8 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
           bleProvider.select(
             (s) => (
               connected: s.phase == BlePhase.connected,
-              fwVersion: s.lastTelemetry?.version ?? '1.14.0',
+              firmwareVersion: s.firmwareVersion,
+              telemetryVersion: s.lastTelemetry?.version,
               telemetryFrame: s.lastTelemetry?.frame,
               frameSerial: s.frameSerial,
               bikeName: s.bikeName,
@@ -194,7 +206,14 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
           ),
         );
         final connected = info.connected;
-        final fwVersion = info.fwVersion;
+        final fwRaw = (info.firmwareVersion != null &&
+                info.firmwareVersion!.trim().isNotEmpty)
+            ? info.firmwareVersion!.trim()
+            : ((info.telemetryVersion != null &&
+                    info.telemetryVersion!.trim().isNotEmpty)
+                ? info.telemetryVersion!.trim()
+                : null);
+        final fwVersion = fwRaw ?? 'Chưa đồng bộ';
         final displaySerial = (info.frameSerial != null && info.frameSerial!.trim().isNotEmpty)
             ? info.frameSerial!.trim()
             : (info.telemetryFrame != null && info.telemetryFrame!.trim().isNotEmpty
@@ -649,153 +668,132 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
 
 
 
-  // ========== THẺ 3: MẪU ÂM THANH CÒI TÌM XE ==========
-  Widget _buildSoundPatternCard() {
+  // ========== THẺ 3: CÒI TÌM XE (SINGLE BEEP KHI XE ĐANG TẮT MÁY) ==========
+  Widget _buildFindBikeCard() {
     return Consumer(
       builder: (context, cardRef, _) {
         final data = cardRef.watch(
           bleProvider.select(
             (s) => (
               connected: s.phase == BlePhase.connected,
-              findBikePattern: s.findBikePattern,
+              isBikeOn: s.lastTelemetry?.isBikeOn == true,
               isFindingBike: s.isFindingBike,
             ),
           ),
         );
         final connected = data.connected;
         return Panel(
-      padding: const EdgeInsets.all(18),
-      borderRadius: 20,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-
-          Text(
-            'Chọn mẫu nhịp chuông kèn khi bấm "Tìm xe" trong bãi đỗ:',
-            style: GoogleFonts.plusJakartaSans(fontSize: 12.5, color: AppColors.textDim),
-          ),
-          const SizedBox(height: 14),
-
-          _buildPatternRadioTile(
-            patternId: 0,
-            title: 'Nhịp Tiêu Chuẩn (Single Beep)',
-            subtitle: 'Bíp đơn cách nhau 1.1 giây — nhã nhặn, vang xa',
-            isSelected: data.findBikePattern == 0,
-            onTap: () => ref.read(bleProvider.notifier).setFindBikePattern(0),
-          ),
-          const SizedBox(height: 8),
-          _buildPatternRadioTile(
-            patternId: 1,
-            title: 'Nhịp Đôi Thể Thao (Double Staccato)',
-            subtitle: 'Bíp kép (bíp-bíp... bíp-bíp) — dễ phân biệt trong bãi xe đông',
-            isSelected: data.findBikePattern == 1,
-            onTap: () => ref.read(bleProvider.notifier).setFindBikePattern(1),
-          ),
-          const SizedBox(height: 8),
-          _buildPatternRadioTile(
-            patternId: 2,
-            title: 'Báo Động Dồn Dập (Urgent SOS)',
-            subtitle: 'Bíp liên hồi chu kỳ ngắn 450ms — định vị tức thời',
-            isSelected: data.findBikePattern == 2,
-            onTap: () => ref.read(bleProvider.notifier).setFindBikePattern(2),
-          ),
-          const SizedBox(height: 14),
-
-          // Nút thử âm thanh còi
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: data.isFindingBike ? AppColors.amber : AppColors.secondary,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          padding: const EdgeInsets.all(18),
+          borderRadius: 20,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: AppColors.secondary.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Icon(Icons.campaign_rounded,
+                        color: AppColors.secondary, size: 24),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Còi Tìm Xe (1 Tiếng Còi Đơn)',
+                          style: GoogleFonts.spaceGrotesk(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          data.isBikeOn
+                              ? 'Xe đang bật nguồn — còi tìm xe chỉ hoạt động khi xe TẮT máy'
+                              : 'Phát 1 tiếng còi kèm nháy đèn hazard khi xe đang tắt máy',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 12,
+                            color: data.isBikeOn
+                                ? AppColors.amber
+                                : AppColors.textDim,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              icon: Icon(
-                data.isFindingBike ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                size: 20,
-              ),
-              label: Text(
-                data.isFindingBike ? 'DỪNG THỬ CÒI' : 'THỬ ÂM THANH NÀY (3 GIÂY)',
-                style: GoogleFonts.spaceGrotesk(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.3,
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: data.isFindingBike
+                        ? AppColors.amber
+                        : AppColors.secondary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14)),
+                  ),
+                  icon: _isBeeping
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : Icon(
+                          data.isFindingBike
+                              ? Icons.volume_off_rounded
+                              : Icons.volume_up_rounded,
+                          size: 20,
+                        ),
+                  label: Text(
+                    data.isFindingBike
+                        ? 'DỪNG CÒI TÌM XE'
+                        : 'PHÁT 1 TIẾNG CÒI TÌM XE',
+                    style: GoogleFonts.spaceGrotesk(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                  onPressed: (connected && !_isBeeping)
+                      ? () async {
+                          setState(() => _isBeeping = true);
+                          try {
+                            final msg = data.isFindingBike
+                                ? await ref
+                                    .read(bleProvider.notifier)
+                                    .stopFindBike()
+                                : await ref
+                                    .read(bleProvider.notifier)
+                                    .findBikeBeep();
+                            _showResult(msg);
+                          } finally {
+                            if (mounted) setState(() => _isBeeping = false);
+                          }
+                        }
+                      : null,
                 ),
               ),
-              onPressed: connected
-                  ? () async {
-                      if (data.isFindingBike) {
-                        await ref.read(bleProvider.notifier).stopFindBike();
-                      } else {
-                        await ref.read(bleProvider.notifier).findBike(timeout: const Duration(seconds: 3));
-                      }
-                    }
-                  : null,
-            ),
+            ],
           ),
-        ],
-      ),
         );
       },
     );
   }
 
-  Widget _buildPatternRadioTile({
-    required int patternId,
-    required String title,
-    required String subtitle,
-    required bool isSelected,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isSelected ? AppColors.primary.withValues(alpha: 0.06) : AppColors.panelSecondary,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? AppColors.primary : AppColors.panelBorder,
-            width: isSelected ? 1.5 : 1,
-          ),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              isSelected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-              color: isSelected ? AppColors.primary : AppColors.textDim,
-              size: 20,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: GoogleFonts.plusJakartaSans(
-                      fontSize: 13,
-                      fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                      color: isSelected ? AppColors.primary : AppColors.textPrimary,
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    style: GoogleFonts.plusJakartaSans(fontSize: 11.5, color: AppColors.textDim),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Tiện ích xe & Tự động hóa ECU: Tự tắt khi đỗ + Tự bật/tắt theo khoảng cách + Đặt tên + Thẻ NFC.
+  /// Tiện ích xe & Tự động hóa ECU: Tự tắt khi đỗ + Đặt tên + Thẻ NFC.
   Widget _buildUtilityCard() {
     return Consumer(
       builder: (_, cardRef, _) {
@@ -804,7 +802,6 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
             (s) => (
               connected: s.phase == BlePhase.connected,
               idlingTurnOff: s.idlingTurnOff,
-              distanceMode: s.distanceMode,
             ),
           ),
         );
@@ -857,55 +854,6 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
                 onChanged: connected ? (v) async {
                   ref.read(bleProvider.notifier).setIdlingTurnOff(v);
                   _showResult(await ref.read(bleProvider.notifier).setFwIdlingTurnOff(v));
-                } : null,
-              ),
-            ],
-          ),
-          const Divider(color: AppColors.panelBorder, height: 24),
-
-          // 2. Tự bật/tắt theo khoảng cách bởi ECU (5d681587)
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('TỰ ĐỘNG KHÓA / MỞ THEO KHOẢNG CÁCH',
-                        style: GoogleFonts.spaceGrotesk(fontSize: 12, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Tự động mở khóa khi bạn lại gần xe và tự khóa an toàn khi rời xa',
-                      style: GoogleFonts.plusJakartaSans(fontSize: 11, color: AppColors.textDim),
-                    ),
-                  ],
-                ),
-              ),
-              StatusPill(
-                label: data.distanceMode > 0 ? 'BẬT' : 'TẮT',
-                color: data.distanceMode > 0 ? AppColors.tertiary : AppColors.textDim,
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _buildSegmentOption(
-                label: 'Tắt',
-                desc: 'Thủ công',
-                isSelected: data.distanceMode == 0,
-                onTap: connected ? () async {
-                  ref.read(bleProvider.notifier).setDistanceMode(0);
-                  _showResult(await ref.read(bleProvider.notifier).setFwDistanceMode(false));
-                } : null,
-              ),
-              const SizedBox(width: 8),
-              _buildSegmentOption(
-                label: 'Bật',
-                desc: 'Tự nhận diện',
-                isSelected: data.distanceMode > 0,
-                onTap: connected ? () async {
-                  ref.read(bleProvider.notifier).setDistanceMode(1);
-                  _showResult(await ref.read(bleProvider.notifier).setFwDistanceMode(true));
                 } : null,
               ),
             ],
@@ -1090,69 +1038,62 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
               ),
             ],
           ),
-          const Divider(color: AppColors.panelBorder, height: 24),
-
-          // Cảnh báo an toàn b0ca953d & Nút cứu hộ khôi phục (RE2 Task [6.5])
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+          // Chỉ hiển thị cảnh báo an toàn READ-ONLY nếu xe đang kẹt VESC DEV MODE (b0ca953d)
+          if (data.vescProgActive) ...[
+            const Divider(color: AppColors.panelBorder, height: 24),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: AppColors.error.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.error.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  const Icon(Icons.warning_amber_rounded,
+                      color: AppColors.error, size: 20),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      'CHẾ ĐỘ NẠP ĐỘNG CƠ (VESC DEV MODE)',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.spaceGrotesk(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: data.vescProgActive ? AppColors.error : AppColors.amber,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                'CẢNH BÁO: VESC DEV MODE ĐANG BẬT',
+                                style: GoogleFonts.spaceGrotesk(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.error,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const StatusPill(
+                              label: 'CHỈ ĐỌC',
+                              color: AppColors.error,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Chế độ nạp VESC (b0ca953d) đang kích hoạt và tạm ngừng giám sát động cơ / CAN watchdog. '
+                          'Vui lòng dừng xe an toàn, tắt hẳn nguồn và bật lại xe (power-cycle) để thoát chế độ này.',
+                          style: GoogleFonts.plusJakartaSans(
+                            fontSize: 11.5,
+                            color: AppColors.textPrimary,
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  StatusPill(
-                    label: data.vescProgActive ? 'ĐANG KẸT DEV MODE' : 'BÌNH THƯỜNG',
-                    color: data.vescProgActive ? AppColors.error : AppColors.tertiary,
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Trạng thái giao tiếp nội bộ với bộ điều khiển động cơ VESC. Nếu xe gặp lỗi không phản hồi thông số động cơ, sử dụng nút khôi phục bên dưới.',
-                style: GoogleFonts.plusJakartaSans(fontSize: 11, color: AppColors.textDim),
-              ),
-              if (data.vescProgActive) ...[
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.error,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                    icon: const Icon(Icons.restore_rounded, size: 18),
-                    label: Text(
-                      'KHÔI PHỤC KẾT NỐI ĐỘNG CƠ',
-                      style: GoogleFonts.spaceGrotesk(fontSize: 12.5, fontWeight: FontWeight.w700),
-                    ),
-                    onPressed: connected
-                        ? () async {
-                            try {
-                              final res = await ref.read(bleProvider.notifier).recoverFromVescProgrammingMode();
-                              _showResult(res);
-                            } catch (e) {
-                              _showResult('Lỗi cứu hộ: $e');
-                            }
-                          }
-                        : null,
-                  ),
-                ),
-              ],
-            ],
-          ),
+            ),
+          ],
         ],
       ),
         );
@@ -1160,11 +1101,24 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
     );
   }
 
-  /// NÂNG CAO & VẬN HÀNH THỬ NGHIỆM — chỉ dành cho kỹ thuật viên & thử nghiệm
+  /// NÂNG CAO & VẬN HÀNH THỬ NGHIỆM — Custom Pairing Token (FW 1.16+), Tắt BMS, Factory Reset BLE
   Widget _buildAdvancedSection() {
     return Consumer(
       builder: (context, cardRef, _) {
-        final connected = cardRef.watch(bleProvider.select((s) => s.phase == BlePhase.connected));
+        final data = cardRef.watch(
+          bleProvider.select(
+            (s) => (
+              connected: s.phase == BlePhase.connected,
+              pairingTokenOverride: s.pairingTokenOverride,
+            ),
+          ),
+        );
+        final connected = data.connected;
+        final activeOverride = data.pairingTokenOverride ??
+            cardRef.read(bleProvider.notifier).pairingTokenOverride;
+        final hasOverride =
+            activeOverride != null && activeOverride.trim().isNotEmpty;
+
         return Container(
       decoration: BoxDecoration(
         color: AppColors.bg,
@@ -1186,11 +1140,15 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 3),
               child: Text(
-                'Tắt hẳn BMS · Khôi phục cài đặt gốc BLE',
+                'Custom Pairing Token (FW 1.16+) · Tắt BMS · Reset BLE',
                 style: GoogleFonts.plusJakartaSans(fontSize: 10.5, color: AppColors.textDim),
               ),
             ),
             children: [
+              // Custom Pairing Token (FW 1.16+) — khả dụng kể cả khi chưa kết nối
+              _buildPairingTokenOverrideCard(hasOverride: hasOverride),
+              const SizedBox(height: 12),
+
               Container(
                 padding: const EdgeInsets.all(10),
                 margin: const EdgeInsets.only(bottom: 12),
@@ -1206,7 +1164,7 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Các tính năng dưới đây can thiệp sâu vào cấu hình xe, nguồn pin và động cơ. Người dùng cần cân nhắc rủi ro trước khi thay đổi.',
+                        'Các lệnh dưới đây can thiệp sâu vào nguồn pin và cài đặt Bluetooth trên xe. Người dùng cần cân nhắc rủi ro trước khi thực hiện.',
                         style: GoogleFonts.plusJakartaSans(fontSize: 11, color: AppColors.textDim, height: 1.35),
                       ),
                     ),
@@ -1222,6 +1180,133 @@ class _VehicleSettingsScreenState extends ConsumerState<VehicleSettingsScreen> {
       ),
         );
       },
+    );
+  }
+
+  /// Custom Pairing Token (FW 1.16+) — hỗ trợ tương thích firmware mới không cần sửa code.
+  Widget _buildPairingTokenOverrideCard({required bool hasOverride}) {
+    return Panel(
+      padding: const EdgeInsets.all(16),
+      borderRadius: 16,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Custom Pairing Token (FW 1.16+)',
+                  style: GoogleFonts.spaceGrotesk(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              StatusPill(
+                label: hasOverride ? 'TÙY CHỈNH' : 'MẶC ĐỊNH',
+                color: hasOverride ? AppColors.primary : AppColors.textDim,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Ứng dụng đã tích hợp sẵn token cho FW 1.14.0, 1.14.1 và 1.15.0. '
+            'Chỉ nhập UUID tùy chỉnh bên dưới nếu xe dùng firmware mới hơn (1.16+).',
+            style: GoogleFonts.plusJakartaSans(
+              fontSize: 11.5,
+              color: AppColors.textDim,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _pairingTokenController,
+            style: GoogleFonts.spaceGrotesk(
+              fontSize: 12.5,
+              color: AppColors.textPrimary,
+            ),
+            decoration: InputDecoration(
+              hintText: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx',
+              hintStyle: GoogleFonts.spaceGrotesk(
+                fontSize: 12,
+                color: AppColors.textMuted,
+              ),
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              filled: true,
+              fillColor: AppColors.panelSecondary,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: AppColors.panelBorder),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: AppColors.panelBorder),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: () async {
+                    _pairingTokenController.clear();
+                    await ref
+                        .read(bleProvider.notifier)
+                        .setPairingTokenOverride(null);
+                    _showResult('Đã xóa Custom Pairing Token (dùng mặc định theo FW).');
+                  },
+                  child: Text(
+                    'DÙNG MẶC ĐỊNH',
+                    style: GoogleFonts.spaceGrotesk(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: () async {
+                    final raw = _pairingTokenController.text.trim();
+                    await ref
+                        .read(bleProvider.notifier)
+                        .setPairingTokenOverride(raw.isEmpty ? null : raw);
+                    _showResult(
+                      raw.isEmpty
+                          ? 'Đã xóa Custom Pairing Token (dùng mặc định theo FW).'
+                          : 'Đã lưu Custom Pairing Token cho phiên kết nối kế tiếp.',
+                    );
+                  },
+                  child: Text(
+                    'LƯU TOKEN',
+                    style: GoogleFonts.spaceGrotesk(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

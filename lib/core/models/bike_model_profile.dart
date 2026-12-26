@@ -15,7 +15,7 @@ enum BikeGeneration {
   gen4Era,
 }
 
-/// Loại hóa học và cấu hình pack pin của xe
+/// Loại hóa học và cấu hình pack pin thực tế của xe (20S NMC hoặc 23S LFP — KHÔNG BAO GIỜ 24S)
 enum BatteryChemistry {
   /// Pin Lithium-ion Ternary NMC 20S (20S9P ~72V danh định: 60.0V cạn - 84.0V đầy)
   nmc20s,
@@ -27,25 +27,26 @@ enum BatteryChemistry {
   lfp23s4p,
 }
 
-/// 11 biến thể model xe Dat Bike chuẩn xác từ Firmware và React Native Hermes DROM
+/// 11 biến thể model xe Dat Bike chuẩn xác từ Firmware (`bikeModel` ID 0..10)
 enum BikeModel {
-  w200('W200', 'Dat Bike Weaver 200', BikeGeneration.gen1Weaver, BatteryChemistry.nmc20s),
-  w200b('W200B', 'Dat Bike Weaver 200B', BikeGeneration.gen1Weaver, BatteryChemistry.nmc20s),
-  wPlus('W++', 'Dat Bike Weaver++', BikeGeneration.gen1Weaver, BatteryChemistry.nmc20s),
-  qt('QT', 'Dat Bike Quantum', BikeGeneration.gen2Quantum, BatteryChemistry.lfp23s6p),
-  qtS1('QT_S1', 'Dat Bike Quantum S1', BikeGeneration.gen3QuantumS, BatteryChemistry.lfp23s6p),
-  qtS2('QT_S2', 'Dat Bike Quantum S2', BikeGeneration.gen3QuantumS, BatteryChemistry.lfp23s6p),
-  qtS2_3kw('QT_S2_3kw', 'Dat Bike Quantum S2 (3kW)', BikeGeneration.gen3QuantumS, BatteryChemistry.lfp23s6p),
-  qtS3('QT_S3', 'Dat Bike Quantum S3', BikeGeneration.gen3QuantumS, BatteryChemistry.lfp23s4p),
-  qtS3_3kw('QT_S3_3kw', 'Dat Bike Quantum S3 (3kW)', BikeGeneration.gen3QuantumS, BatteryChemistry.lfp23s4p),
-  eraE1('ERA_E1', 'Dat Bike Era E1', BikeGeneration.gen4Era, BatteryChemistry.lfp23s4p),
-  eraE2('ERA_E2', 'Dat Bike Era E2', BikeGeneration.gen4Era, BatteryChemistry.lfp23s4p);
+  w200('W200', 'Dat Bike Weaver 200', BikeGeneration.gen1Weaver, BatteryChemistry.nmc20s, 200),
+  w200b('W200B', 'Dat Bike Weaver 200B', BikeGeneration.gen1Weaver, BatteryChemistry.nmc20s, 200),
+  wPlus('W++', 'Dat Bike Weaver++', BikeGeneration.gen1Weaver, BatteryChemistry.nmc20s, 200),
+  qt('QT', 'Dat Bike Quantum', BikeGeneration.gen2Quantum, BatteryChemistry.lfp23s6p, 270),
+  qtS1('QT_S1', 'Dat Bike Quantum S1', BikeGeneration.gen3QuantumS, BatteryChemistry.lfp23s6p, 285),
+  qtS2('QT_S2', 'Dat Bike Quantum S2', BikeGeneration.gen3QuantumS, BatteryChemistry.lfp23s6p, 285),
+  qtS2_3kw('QT_S2_3kw', 'Dat Bike Quantum S2 (3kW)', BikeGeneration.gen3QuantumS, BatteryChemistry.lfp23s6p, 285),
+  qtS3('QT_S3', 'Dat Bike Quantum S3', BikeGeneration.gen3QuantumS, BatteryChemistry.lfp23s4p, 200),
+  qtS3_3kw('QT_S3_3kw', 'Dat Bike Quantum S3 (3kW)', BikeGeneration.gen3QuantumS, BatteryChemistry.lfp23s4p, 200),
+  eraE1('ERA_E1', 'Dat Bike Era E1', BikeGeneration.gen4Era, BatteryChemistry.lfp23s4p, 200),
+  eraE2('ERA_E2', 'Dat Bike Era E2', BikeGeneration.gen4Era, BatteryChemistry.lfp23s4p, 200);
 
   const BikeModel(
     this.code,
     this.displayName,
     this.generation,
     this.batteryChemistry,
+    this.maxRangeKm,
   );
 
   final String code;
@@ -53,9 +54,26 @@ enum BikeModel {
   final BikeGeneration generation;
   final BatteryChemistry batteryChemistry;
 
+  /// Quãng đường tối đa công bố theo từng model (km).
+  final int maxRangeKm;
+
+  /// Số cell nối tiếp thực tế của pack pin: 20 (NMC) hoặc 23 (LFP) — không bao giờ 24.
+  int get seriesCells => batteryChemistry == BatteryChemistry.nmc20s ? 20 : 23;
+
+  /// Nhãn cấu hình topology pack pin thực tế.
+  String get packTopologyLabel {
+    switch (batteryChemistry) {
+      case BatteryChemistry.nmc20s:
+        return '20S9P NMC';
+      case BatteryChemistry.lfp23s6p:
+        return '23S6P LFP';
+      case BatteryChemistry.lfp23s4p:
+        return '23S4P LFP';
+    }
+  }
+
   /// Xe có hỗ trợ khóa điện tử chống trộm (ARM/LOCK mode qua BLE) không?
-  /// Dòng Weaver KHÔNG có contactor ngắt nguồn tự động, firmware Weaver báo lỗi:
-  /// "Doesn't support lock the bike on this model".
+  /// Dòng Weaver (`W200`, `W200B`, `W++`) KHÔNG hỗ trợ (firmware trả lỗi model < 3).
   bool get supportsImmobilizerLock => generation != BikeGeneration.gen1Weaver;
 
   /// Xe có trang bị IMU hỗ trợ khởi hành ngang dốc (SlopeOp) không?
@@ -63,6 +81,7 @@ enum BikeModel {
       generation == BikeGeneration.gen3QuantumS || generation == BikeGeneration.gen4Era;
 
   /// Xe có bộ điều khiển sạc thông minh đa cấp (ChargerOp Standard/Fast/Boost) qua bo PCU không?
+  /// Chỉ phần cứng dòng Era (`ERA_E1`, `ERA_E2`) hỗ trợ.
   bool get supportsChargerOp => generation == BikeGeneration.gen4Era;
   bool get supportsChargingProfile => supportsChargerOp;
 
@@ -91,13 +110,9 @@ enum BikeModel {
     if (packVoltage >= fullVoltage) return 100.0;
 
     if (batteryChemistry == BatteryChemistry.nmc20s) {
-      // Pin NMC có đường cong OCV xả dốc tuyến tính
-      // Dải 60V (3.0V/cell) -> 84V (4.2V/cell)
       final soc = ((packVoltage - cutoffVoltage) / (fullVoltage - cutoffVoltage)) * 100.0;
       return math.max(0.0, math.min(100.0, soc));
     } else {
-      // Pin LFP có vùng bình nguyên điện áp đặc trưng (~3.2V - 3.25V/cell tức ~73.6V - 74.8V)
-      // Sử dụng bảng nội suy OCV chuẩn của Dat Bike LFP 23S
       const ocvPoints = <List<double>>[
         [64.0, 0.0],
         [69.0, 5.0],
@@ -130,17 +145,35 @@ enum BikeModel {
     String? vinOrSerial,
     String? modelString,
   }) {
-    // 1. Kiểm tra trực tiếp từ modelString (nếu có từ DROM hoặc NVS)
-    if (modelString != null && modelString.isNotEmpty) {
+    // 1. Kiểm tra trực tiếp từ modelString (từ NVS 4aae98e9 hoặc Garage)
+    if (modelString != null && modelString.trim().isNotEmpty) {
       final norm = modelString.trim().toUpperCase();
       for (final m in BikeModel.values) {
-        if (m.code.toUpperCase() == norm) return m;
+        if (m.code.toUpperCase() == norm || m.displayName.toUpperCase() == norm) {
+          return m;
+        }
       }
+      final compact = norm.replaceAll(RegExp(r'[\s\-]+'), '_');
+      for (final m in BikeModel.values) {
+        if (m.code.toUpperCase() == compact) return m;
+      }
+      if (norm.contains('S2') && norm.contains('3KW')) return BikeModel.qtS2_3kw;
+      if (norm.contains('S3') && norm.contains('3KW')) return BikeModel.qtS3_3kw;
+      if (norm.contains('QUANTUM S1') || norm.contains('QT_S1')) return BikeModel.qtS1;
+      if (norm.contains('QUANTUM S2') || norm.contains('QT_S2')) return BikeModel.qtS2;
+      if (norm.contains('QUANTUM S3') || norm.contains('QT_S3')) return BikeModel.qtS3;
+      if (norm.contains('ERA E1') || norm.contains('ERA_E1')) return BikeModel.eraE1;
+      if (norm.contains('ERA E2') || norm.contains('ERA_E2')) return BikeModel.eraE2;
+      if (norm.contains('WEAVER 200B') || norm.contains('W200B')) return BikeModel.w200b;
+      if (norm.contains('WEAVER++') || norm.contains('W++')) return BikeModel.wPlus;
+      if (norm.contains('WEAVER 200') || norm.contains('W200')) return BikeModel.w200;
+      if (norm == 'QUANTUM' || norm == 'DAT BIKE QUANTUM') return BikeModel.qt;
     }
 
     // 2. Nhận diện từ tiền tố số khung (VIN Mask) theo chuẩn Dat Bike
-    if (vinOrSerial != null && vinOrSerial.isNotEmpty) {
+    if (vinOrSerial != null && vinOrSerial.trim().isNotEmpty) {
       final vin = vinOrSerial.trim().toUpperCase();
+      if (vin.contains('W200B')) return BikeModel.w200b;
       if (vin.startsWith('RL9C1FNLS') || vin.contains('W200')) {
         return BikeModel.w200;
       }
@@ -162,24 +195,41 @@ enum BikeModel {
       if (vin.contains('MH') || vin.contains('QT_S2') || vin.contains('QTS2')) {
         return BikeModel.qtS2;
       }
-      if (vin.contains('NG') || vin.contains('QT_S1') || vin.contains('QTS1') || vin.startsWith('RL9C') || vin.startsWith('RX5C')) {
+      if (vin.contains('NG') ||
+          vin.contains('QT_S1') ||
+          vin.contains('QTS1') ||
+          vin.startsWith('RL9C') ||
+          vin.startsWith('RX5C')) {
         return BikeModel.qtS1;
       }
     }
 
     // 3. Nhận diện từ tên thiết bị BLE quảng bá (Advertised Name)
-    if (deviceName != null && deviceName.isNotEmpty) {
+    if (deviceName != null && deviceName.trim().isNotEmpty) {
       final name = deviceName.trim().toUpperCase();
       if (name.startsWith('W200B')) return BikeModel.w200b;
       if (name.startsWith('W200')) return BikeModel.w200;
       if (name.startsWith('W++') || name.startsWith('WEAVER++')) return BikeModel.wPlus;
       if (name.startsWith('WEAVER')) return BikeModel.w200;
-      if (name.startsWith('ERA-E1') || name.startsWith('ERAE1')) return BikeModel.eraE1;
-      if (name.startsWith('ERA-E2') || name.startsWith('ERAE2')) return BikeModel.eraE2;
+      if (name.startsWith('ERA-E1') || name.startsWith('ERAE1') || name.startsWith('ERA_E1')) {
+        return BikeModel.eraE1;
+      }
+      if (name.startsWith('ERA-E2') || name.startsWith('ERAE2') || name.startsWith('ERA_E2')) {
+        return BikeModel.eraE2;
+      }
       if (name.startsWith('ERA')) return BikeModel.eraE1;
-      if (name.startsWith('QTS3') || name.startsWith('QT-S3')) return BikeModel.qtS3;
-      if (name.startsWith('QTS2') || name.startsWith('QT-S2')) return BikeModel.qtS2;
-      if (name.startsWith('QTS1') || name.startsWith('QT-S1') || name.startsWith('QTS')) return BikeModel.qtS1;
+      if (name.startsWith('QTS3') || name.startsWith('QT-S3') || name.startsWith('QT_S3')) {
+        return BikeModel.qtS3;
+      }
+      if (name.startsWith('QTS2') || name.startsWith('QT-S2') || name.startsWith('QT_S2')) {
+        return BikeModel.qtS2;
+      }
+      if (name.startsWith('QTS1') ||
+          name.startsWith('QT-S1') ||
+          name.startsWith('QT_S1') ||
+          name.startsWith('QTS')) {
+        return BikeModel.qtS1;
+      }
       if (name.startsWith('QT') || name.startsWith('QUANTUM')) return BikeModel.qt;
     }
 

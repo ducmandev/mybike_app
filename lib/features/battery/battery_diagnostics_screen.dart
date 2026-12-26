@@ -1,8 +1,8 @@
 // Battery & OBD Diagnostics Screen — "Bác Sĩ Pin & Chẩn Đoán Lỗi OBD"
 // Chuẩn thiết kế Kinetic Stitch EV:
-// 1. Phân tích trực quan 20/24 Cell pin với biểu đồ Bar Chart & đo lệch áp Delta V (mV).
+// 1. Phân tích trực quan pack pin 20S NMC / 23S LFP với biểu đồ Bar Chart & đo lệch áp Delta V (mV).
 // 2. Bản đồ giám sát nhiệt độ 3 điểm (Motor, ECU, BMS) với ngưỡng cảnh báo.
-// 3. Hệ thống quét chẩn đoán 8 hệ thống phần cứng OBD & hướng dẫn khắc phục.
+// 3. Hệ thống quét chẩn đoán bitmask ECU Dashboard [33..36] & bảo vệ BMS (84c7be0b).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -66,6 +66,7 @@ class _BatteryDiagnosticsScreenState extends ConsumerState<BatteryDiagnosticsScr
       telemetry: telemetry,
       battery: battery,
       modelName: resolvedModel,
+      bikeModel: ble.bikeModel,
     );
 
     return Scaffold(
@@ -131,7 +132,7 @@ class _BatteryDiagnosticsScreenState extends ConsumerState<BatteryDiagnosticsScr
           _buildCellBalanceCard(report),
           const SizedBox(height: 16),
 
-          // 3. Biểu đồ 20/24 Cell Voltages Bar Chart
+          // 3. Biểu đồ điện áp từng Cell (20S NMC / 23S LFP)
           const SectionTitle('BIỂU ĐỒ ĐIỆN ÁP CHI TIẾT TỪNG CELL'),
           const SizedBox(height: 10),
           _buildCellVoltagesChart(report),
@@ -571,7 +572,7 @@ class _BatteryDiagnosticsScreenState extends ConsumerState<BatteryDiagnosticsScr
 
           if (!hasCells)
             Container(
-              height: 120,
+              constraints: const BoxConstraints(minHeight: 120),
               width: double.infinity,
               alignment: Alignment.center,
               padding: const EdgeInsets.all(16),
@@ -660,7 +661,7 @@ class _BatteryDiagnosticsScreenState extends ConsumerState<BatteryDiagnosticsScr
                               ),
                             ),
                             const SizedBox(height: 6),
-                            // FittedBox: 23-24 cell → mỗi cột chỉ ~10px, nhãn
+                            // FittedBox: 20-23 cell → mỗi cột chỉ ~10px, nhãn
                             // 2 chữ số phải tự thu nhỏ để không đè lên nhau.
                             FittedBox(
                               fit: BoxFit.scaleDown,
@@ -849,8 +850,8 @@ class _BatteryDiagnosticsScreenState extends ConsumerState<BatteryDiagnosticsScr
                       !report.hasLiveTelemetry
                           ? 'Chưa kết nối xe — Đang chờ dữ liệu Telemetry'
                           : (activeErrors.isEmpty
-                              ? 'Tất cả 8 hệ thống phần cứng hoàn hảo'
-                              : 'Phát hiện ${activeErrors.length} sự cố phần cứng!'),
+                              ? 'Tất cả ${report.obdItems.length} hạng mục hệ thống hoàn hảo'
+                              : 'Phát hiện ${activeErrors.length} sự cố hệ thống!'),
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -861,8 +862,8 @@ class _BatteryDiagnosticsScreenState extends ConsumerState<BatteryDiagnosticsScr
                     ),
                     Text(
                       !report.hasLiveTelemetry
-                          ? 'Kết nối Bluetooth để tự động quét 8 hệ thống OBD'
-                          : 'Quét thời gian thực qua giao thức Telemetry',
+                          ? 'Kết nối Bluetooth để tự động quét hệ thống ECU & BMS'
+                          : 'Quét thời gian thực bitmask ECU & gói bảo vệ BMS',
                       style: GoogleFonts.plusJakartaSans(fontSize: 12, color: AppColors.textDim),
                     ),
                   ],
@@ -871,7 +872,7 @@ class _BatteryDiagnosticsScreenState extends ConsumerState<BatteryDiagnosticsScr
             ],
           ),
           const SizedBox(height: 14),
-          // Hiển thị mã lỗi thô VESC từ ECU
+          // Hiển thị mã lỗi bitmask ECU từ Dashboard [33..36] (định dạng %03d khớp LCD)
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
@@ -884,7 +885,7 @@ class _BatteryDiagnosticsScreenState extends ConsumerState<BatteryDiagnosticsScr
                 const Icon(Icons.memory_rounded, size: 16, color: AppColors.textDim),
                 const SizedBox(width: 8),
                 Text(
-                  'VESC mc_fault_code:',
+                  'ECU Error Bitmask:',
                   style: GoogleFonts.spaceGrotesk(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -903,7 +904,7 @@ class _BatteryDiagnosticsScreenState extends ConsumerState<BatteryDiagnosticsScr
                   ),
                   child: Text(
                     report.hasLiveTelemetry
-                        ? '0x${report.rawErrorCode.toRadixString(16).padLeft(2, '0').toUpperCase()} (${report.rawErrorCode})'
+                        ? '0x${report.rawErrorCode.toRadixString(16).padLeft(2, '0').toUpperCase()} (${report.rawErrorCode.toString().padLeft(3, '0')})'
                         : '--',
                     style: GoogleFonts.spaceGrotesk(
                       fontSize: 11,
@@ -918,7 +919,7 @@ class _BatteryDiagnosticsScreenState extends ConsumerState<BatteryDiagnosticsScr
                 Text(
                   !report.hasLiveTelemetry
                       ? 'CHỜ KẾT NỐI'
-                      : (report.rawErrorCode == 0 ? 'FAULT_NONE' : 'PHÁT HIỆN SỰ CỐ'),
+                      : (report.rawErrorCode == 0 ? 'KHÔNG LỖI' : 'PHÁT HIỆN SỰ CỐ'),
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w700,
@@ -934,7 +935,7 @@ class _BatteryDiagnosticsScreenState extends ConsumerState<BatteryDiagnosticsScr
           const Divider(color: AppColors.panelBorder, height: 1),
           const SizedBox(height: 6),
 
-          // Danh sách 8 mục chẩn đoán
+          // Danh sách hạng mục chẩn đoán ECU & BMS
           ...report.obdItems.map((item) => _buildObdItemTile(item, report.hasLiveTelemetry)),
         ],
       ),

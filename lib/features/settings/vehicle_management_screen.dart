@@ -89,6 +89,35 @@ class _VehicleManagementScreenState extends ConsumerState<VehicleManagementScree
     );
   }
 
+  static String _modelDropdownLabel(BikeModel model) {
+    final shortName = model.displayName.replaceFirst('Dat Bike ', '');
+    return '$shortName (${model.code})';
+  }
+
+  static BikeModel _resolveStoredModel(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return BikeModel.qtS1;
+    final norm = raw.trim().toLowerCase();
+    for (final m in BikeModel.values) {
+      if (m.code.toLowerCase() == norm ||
+          m.displayName.toLowerCase() == norm ||
+          m.displayName.replaceFirst('Dat Bike ', '').toLowerCase() == norm) {
+        return m;
+      }
+    }
+    return BikeModel.resolve(modelString: raw, deviceName: raw);
+  }
+
+  static String _formatModelDisplay(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return 'Dat Bike';
+    final norm = raw.trim().toLowerCase();
+    for (final m in BikeModel.values) {
+      if (m.code.toLowerCase() == norm) {
+        return _modelDropdownLabel(m);
+      }
+    }
+    return raw;
+  }
+
   /// Hộp thoại nhập xe thủ công
   void _showManualAddDialog() {
     final idController = TextEditingController();
@@ -96,8 +125,7 @@ class _VehicleManagementScreenState extends ConsumerState<VehicleManagementScree
     final plateController = TextEditingController();
     final noteController = TextEditingController();
     final pwdController = TextEditingController();
-    String selectedModel = 'Quantum';
-    final models = ['Quantum S1', 'Quantum', 'Weaver++', 'Weaver 200', 'Weaver'];
+    BikeModel selectedModel = BikeModel.qtS1;
 
     showDialog(
       context: context,
@@ -132,12 +160,17 @@ class _VehicleManagementScreenState extends ConsumerState<VehicleManagementScree
                 ),
                 const SizedBox(height: 12),
                 _formLabel('Dòng xe (Model)'),
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<BikeModel>(
                   initialValue: selectedModel,
-                  items: models
+                  isExpanded: true,
+                  items: BikeModel.values
                       .map((m) => DropdownMenuItem(
                             value: m,
-                            child: Text(m, style: AppTypography.bodySm(color: AppColors.textPrimary)),
+                            child: Text(
+                              _modelDropdownLabel(m),
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.bodySm(color: AppColors.textPrimary),
+                            ),
                           ))
                       .toList(),
                   onChanged: (v) {
@@ -190,8 +223,8 @@ class _VehicleManagementScreenState extends ConsumerState<VehicleManagementScree
                 Navigator.pop(ctx);
                 final newBike = SavedBike(
                   id: id,
-                  name: name.isNotEmpty ? name : 'Dat Bike $selectedModel',
-                  model: selectedModel,
+                  name: name.isNotEmpty ? name : selectedModel.displayName,
+                  model: selectedModel.code,
                   licensePlate: plateController.text.trim().isNotEmpty ? plateController.text.trim() : null,
                   password: pwdController.text.trim().isNotEmpty ? pwdController.text.trim() : null,
                   note: noteController.text.trim().isNotEmpty ? noteController.text.trim() : null,
@@ -218,9 +251,7 @@ class _VehicleManagementScreenState extends ConsumerState<VehicleManagementScree
     final colorController = TextEditingController(text: bike.color ?? '');
     final noteController = TextEditingController(text: bike.note ?? '');
     final pwdController = TextEditingController(text: bike.password ?? '');
-    String selectedModel = bike.model ?? 'Quantum';
-    final models = ['Quantum S1', 'Quantum', 'Weaver++', 'Weaver 200', 'Weaver'];
-    if (!models.contains(selectedModel)) models.add(selectedModel);
+    BikeModel selectedModel = _resolveStoredModel(bike.model);
 
     showDialog(
       context: context,
@@ -248,12 +279,17 @@ class _VehicleManagementScreenState extends ConsumerState<VehicleManagementScree
                 ),
                 const SizedBox(height: 12),
                 _formLabel('Dòng xe (Model)'),
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<BikeModel>(
                   initialValue: selectedModel,
-                  items: models
+                  isExpanded: true,
+                  items: BikeModel.values
                       .map((m) => DropdownMenuItem(
                             value: m,
-                            child: Text(m, style: AppTypography.bodySm(color: AppColors.textPrimary)),
+                            child: Text(
+                              _modelDropdownLabel(m),
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTypography.bodySm(color: AppColors.textPrimary),
+                            ),
                           ))
                       .toList(),
                   onChanged: (v) {
@@ -312,7 +348,7 @@ class _VehicleManagementScreenState extends ConsumerState<VehicleManagementScree
                 Navigator.pop(ctx);
                 final updated = bike.copyWith(
                   name: newName,
-                  model: selectedModel,
+                  model: selectedModel.code,
                   licensePlate: plateController.text.trim().isNotEmpty ? plateController.text.trim() : null,
                   color: colorController.text.trim().isNotEmpty ? colorController.text.trim() : null,
                   note: noteController.text.trim().isNotEmpty ? noteController.text.trim() : null,
@@ -760,7 +796,7 @@ class _VehicleManagementScreenState extends ConsumerState<VehicleManagementScree
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Model: ${bike.model ?? "Dat Bike"} · ${bike.color ?? "Tiêu chuẩn"}',
+                          'Model: ${_formatModelDisplay(bike.model)} · ${bike.color ?? "Tiêu chuẩn"}',
                           style: AppTypography.bodySm(color: AppColors.textDim).copyWith(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,

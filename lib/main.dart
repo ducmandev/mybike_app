@@ -1,6 +1,6 @@
 // Dat Bike — app điều khiển xe điện (thay app gốc 4.5.0).
-// Không có đăng nhập: mở app là thấy xe. Phase 1 = kết nối ổn định + dashboard
-// + OTA metadata; Phase 2 = session handshake + lệnh điều khiển + OTA BLE.
+// Không có đăng nhập: mở app là thấy xe. Kết nối BLE bảo mật, dashboard telemetry
+// thời gian thực, chẩn đoán pin BMS và quản lý đa xe.
 
 import 'dart:ui' show PlatformDispatcher;
 
@@ -17,7 +17,6 @@ import 'features/settings/vehicle_settings_screen.dart';
 import 'features/settings/vehicle_management_screen.dart';
 import 'features/home/home_shell.dart';
 import 'features/logs/logs_screen.dart';
-import 'features/firmware_lab/firmware_lab_screen.dart';
 import 'ui/app_theme.dart';
 
 void main() {
@@ -60,7 +59,6 @@ class MyBikeApp extends StatelessWidget {
         '/settings': (_) => const VehicleSettingsScreen(),
         '/garage': (_) => const VehicleManagementScreen(),
         '/logs': (_) => const LogsScreen(),
-        '/lab': (_) => const FirmwareLabScreen(),
       },
     );
   }

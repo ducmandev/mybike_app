@@ -22,13 +22,77 @@ import '../../ui/widgets.dart';
 class ScanScreen extends ConsumerStatefulWidget {
   const ScanScreen({super.key});
 
+  /// Kiểm tra tên quảng bá BLE có phải xe Dat Bike thật hay không.
+  /// Khớp các tiền tố / tên model thực tế (Dat Bike, Quantum, Weaver, QT_, ERA_E1/E2, W200, W++),
+  /// loại trừ các chuỗi dễ dương tính giả ('stitch', 'kinetic', chuỗi con 'era' như camera/general/opera).
+  @visibleForTesting
+  static bool isDatBikeName(String rawName) {
+    final trimmed = rawName.trim();
+    if (trimmed.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    final normalized = lower.replaceAll('.', ' ');
+
+    if (normalized.contains('dat bike') ||
+        normalized.contains('datbike') ||
+        normalized.contains('dat bik') ||
+        normalized.contains('quantum') ||
+        normalized.contains('weaver')) {
+      return true;
+    }
+
+    const modelTokens = [
+      'qt_',
+      'qt-',
+      'qts1',
+      'qts2',
+      'qts3',
+      'w200',
+      'w++',
+      'era_e1',
+      'era_e2',
+      'era-e1',
+      'era-e2',
+      'era e1',
+      'era e2',
+      'erae1',
+      'erae2',
+    ];
+    for (final token in modelTokens) {
+      if (lower.contains(token) || normalized.contains(token)) {
+        return true;
+      }
+    }
+
+    if (lower == 'qt' || lower.startsWith('db-') || lower.startsWith('db ')) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Kiểm tra danh sách Service UUID quảng bá có chứa UUID đặc trưng của Dat Bike
+  /// (`Gatt.advertisedServiceUuids`: Auth `10cb0217-...` / Info `d4905f67-...`).
+  @visibleForTesting
+  static bool hasDatBikeAdvertisedUuid(Iterable<Guid> uuids) {
+    final targetGuids = Gatt.advertisedServiceUuids
+        .map((u) => u.toLowerCase())
+        .toSet();
+    for (final uuid in uuids) {
+      final s128 = uuid.str128.toLowerCase();
+      final s = uuid.str.toLowerCase();
+      if (targetGuids.contains(s128) || targetGuids.contains(s)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @override
   ConsumerState<ScanScreen> createState() => _ScanScreenState();
 }
 
 class _ScanScreenState extends ConsumerState<ScanScreen> {
   final _results = <ScanResult>[];
-  final _systemResults = <ScanResult>[];
+  final _connectedSystemBikes = <BluetoothDevice>[];
   StreamSubscription<List<ScanResult>>? _scanResultsSub;
   StreamSubscription<bool>? _isScanningSub;
   StreamSubscription<BluetoothAdapterState>? _adapterStateSub;
@@ -41,18 +105,6 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   String? _lastBikeId;
   String? _lastBikeName;
   bool _directConnecting = false;
-
-  // Tập hợp các Service UUID đặc trưng của xe Dat Bike
-  static final _bikeServiceGuids = {
-    Gatt.dashboardService.toLowerCase(),
-    Gatt.authService.toLowerCase(),
-    Gatt.infoService.toLowerCase(),
-    Gatt.otaService.toLowerCase(),
-    Gatt.programmingService.toLowerCase(),
-    Gatt.chargingService.toLowerCase(),
-    '0000ffe0-0000-1000-8000-00805f9b34fb',
-    'ffe0',
-  };
 
   @override
   void initState() {
@@ -103,11 +155,6 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
           setState(() {
             _results
               ..clear()
-              ..addAll(
-                _systemResults.where(
-                  (sys) => !rs.any((r) => r.device.remoteId == sys.device.remoteId),
-                ),
-              )
               ..addAll(rs);
           });
         },
@@ -166,64 +213,22 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       return true;
     }
 
-    // 1. Nhận diện qua Service UUID trong gói tin quảng bá hoặc serviceData
-    for (final uuid in r.advertisementData.serviceUuids) {
-      final s128 = uuid.str128.toLowerCase();
-      final s = uuid.str.toLowerCase();
-      if (_bikeServiceGuids.contains(s128) || _bikeServiceGuids.contains(s)) {
-        return true;
-      }
-    }
-    for (final uuid in r.advertisementData.serviceData.keys) {
-      final s128 = uuid.str128.toLowerCase();
-      final s = uuid.str.toLowerCase();
-      if (_bikeServiceGuids.contains(s128) || _bikeServiceGuids.contains(s)) {
-        return true;
-      }
+    // 1. Nhận diện qua Service UUID quảng bá thật của firmware Dat Bike
+    // (Auth 10cb0217-... & Info d4905f67-...)
+    if (ScanScreen.hasDatBikeAdvertisedUuid(r.advertisementData.serviceUuids) ||
+        ScanScreen.hasDatBikeAdvertisedUuid(
+            r.advertisementData.serviceData.keys)) {
+      return true;
     }
 
     // 2. Nhận diện qua Tên quảng bá hoặc Tên hệ thống (CoreBluetooth / Android)
-    final adv = r.advertisementData.advName.trim().toLowerCase();
-    final plat = r.device.platformName.trim().toLowerCase();
-    final combined = '$adv $plat'.replaceAll('.', ' ');
-
-    return combined.contains('dat bik') ||
-        combined.contains('datbike') ||
-        combined.contains('quantum') ||
-        combined.contains('weaver') ||
-        combined.contains('era') ||
-        combined.contains('dat.bik') ||
-        combined.startsWith('db-') ||
-        combined.startsWith('db ') ||
-        combined.contains('db-quantum') ||
-        combined.contains('stitch') ||
-        combined.contains('kinetic');
+    return ScanScreen.isDatBikeName(r.advertisementData.advName) ||
+        ScanScreen.isDatBikeName(r.device.platformName);
   }
 
-  bool _isDatBikeName(String name) {
-    final lower = name.trim().toLowerCase().replaceAll('.', ' ');
-    return lower.contains('dat bik') ||
-        lower.contains('datbike') ||
-        lower.contains('quantum') ||
-        lower.contains('weaver') ||
-        lower.contains('era') ||
-        lower.startsWith('db-') ||
-        lower.startsWith('db ') ||
-        lower.contains('db-quantum') ||
-        lower.contains('stitch') ||
-        lower.contains('kinetic');
-  }
-
-  /// Quét các thiết bị đã kết nối với hệ thống iOS hoặc đang kết nối
+  /// Tìm các xe Dat Bike đang kết nối sẵn với hệ thống (không tạo giả RSSI hay Service UUID).
   Future<void> _fetchSystemAndConnectedDevices() async {
-    final searchServices = [
-      Guid(Gatt.dashboardService),
-      Guid(Gatt.authService),
-      Guid(Gatt.infoService),
-      Guid(Gatt.otaService),
-      Guid(Gatt.programmingService),
-      Guid(Gatt.chargingService),
-    ];
+    final searchServices = Gatt.advertisedServiceUuids.map(Guid.new).toList();
 
     List<BluetoothDevice> sysList = [];
     try {
@@ -244,56 +249,20 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       final idLower = dev.remoteId.str.toLowerCase();
       final platName = dev.platformName.trim();
       final matchesSaved = savedIds.contains(idLower);
-      final matchesName = _isDatBikeName(platName);
+      final matchesName = ScanScreen.isDatBikeName(platName);
 
-      // Chỉ hiển thị thiết bị nếu hệ thống iOS xác nhận chứa Service của Dat Bike,
-      // hoặc ID đã từng lưu trong ứng dụng, hoặc có tên quảng bá đặc trưng Dat Bike.
+      // Chỉ giữ thiết bị nếu hệ thống xác nhận quảng bá Dat Bike Service UUID,
+      // hoặc ID đã lưu trong nhà xe, hoặc có tên Dat Bike hợp lệ.
       if (sysList.contains(dev) || matchesSaved || matchesName) {
         validDevices.add(dev);
       }
     }
 
-    if (validDevices.isEmpty || !mounted) return;
-
+    if (!mounted) return;
     setState(() {
-      _systemResults.clear();
-      for (final dev in validDevices) {
-        String name = dev.platformName.trim();
-        if (name.isEmpty) {
-          final savedMatch = savedBikes.firstWhere(
-            (b) => b.id.toLowerCase() == dev.remoteId.str.toLowerCase(),
-            orElse: () => SavedBike(id: '', name: _lastBikeName ?? ''),
-          );
-          if (savedMatch.name.isNotEmpty) {
-            name = savedMatch.name;
-          }
-        }
-        if (name.isEmpty) continue; // Tuyệt đối không gán 'Xe Dat Bike (Hệ thống)' giả
-
-        final synthetic = ScanResult(
-          device: dev,
-          advertisementData: AdvertisementData(
-            advName: name,
-            txPowerLevel: null,
-            appearance: null,
-            connectable: true,
-            manufacturerData: {},
-            serviceData: {},
-            serviceUuids: [Guid(Gatt.authService), Guid(Gatt.dashboardService)],
-          ),
-          rssi: -45,
-          timeStamp: DateTime.now(),
-        );
-        _systemResults.add(synthetic);
-
-        final existingIdx =
-            _results.indexWhere((r) => r.device.remoteId == dev.remoteId);
-        if (existingIdx >= 0) {
-          _results[existingIdx] = synthetic;
-        } else {
-          _results.insert(0, synthetic);
-        }
-      }
+      _connectedSystemBikes
+        ..clear()
+        ..addAll(validDevices);
     });
   }
 
@@ -488,9 +457,42 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     return 'Thiết bị BLE (${id.length > 8 ? id.substring(0, 8) : id})';
   }
 
+  void _connectDevice(BluetoothDevice device, String displayName) {
+    if (!kIsWeb) {
+      FlutterBluePlus.stopScan();
+    }
+    Navigator.of(context).pushReplacementNamed('/connecting', arguments: {
+      'device': device,
+      'bikeName': displayName.isNotEmpty ? displayName : 'Xe Dat Bike',
+      'name': displayName.isNotEmpty ? displayName : 'Xe Dat Bike',
+    });
+  }
+
+  String _getSystemDeviceDisplayName(BluetoothDevice dev) {
+    if (dev.platformName.trim().isNotEmpty) return dev.platformName.trim();
+    final savedBikes = ref.read(bleProvider).savedBikes;
+    for (final b in savedBikes) {
+      if (b.id.toLowerCase() == dev.remoteId.str.toLowerCase() &&
+          b.name.trim().isNotEmpty) {
+        return b.name.trim();
+      }
+    }
+    if (_lastBikeId != null &&
+        _lastBikeId!.toLowerCase() == dev.remoteId.str.toLowerCase() &&
+        (_lastBikeName?.trim().isNotEmpty ?? false)) {
+      return _lastBikeName!.trim();
+    }
+    return 'Xe Dat Bike (${dev.remoteId.str})';
+  }
+
   @override
   Widget build(BuildContext context) {
     final bikes = _results.where(_isBike).toList();
+    final scannedIds =
+        _results.map((r) => r.device.remoteId.str.toLowerCase()).toSet();
+    final systemBikes = _connectedSystemBikes
+        .where((d) => !scannedIds.contains(d.remoteId.str.toLowerCase()))
+        .toList();
     final others = _results.where((r) => !_isBike(r)).toList();
     others.sort((a, b) => b.rssi.compareTo(a.rssi));
 
@@ -628,6 +630,65 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
             if (_error != null) ...[
               NoticeBanner(color: AppColors.error, text: _error!),
               const SizedBox(height: 14),
+            ],
+
+            // Xe đang kết nối sẵn ở mức hệ thống (không bịa RSSI giả)
+            if (systemBikes.isNotEmpty) ...[
+              const SectionTitle('XE ĐANG KẾT NỐI HỆ THỐNG'),
+              const SizedBox(height: 10),
+              for (final dev in systemBikes)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Panel(
+                    onTap: () =>
+                        _connectDevice(dev, _getSystemDeviceDisplayName(dev)),
+                    padding: const EdgeInsets.all(16),
+                    borderRadius: 20,
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 50,
+                          height: 50,
+                          decoration: BoxDecoration(
+                            color: AppColors.primary.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                                color:
+                                    AppColors.primary.withValues(alpha: 0.25)),
+                          ),
+                          child: const Icon(Icons.bluetooth_connected_rounded,
+                              color: AppColors.primary, size: 26),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _getSystemDeviceDisplayName(dev),
+                                style: GoogleFonts.spaceGrotesk(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Đã kết nối hệ thống · ${dev.remoteId.str}',
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.plusJakartaSans(
+                                  fontSize: 12,
+                                  color: AppColors.textDim,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.arrow_forward_ios_rounded,
+                            size: 16, color: AppColors.primary),
+                      ],
+                    ),
+                  ),
+                ),
             ],
 
             // Xe tìm thấy khớp bộ lọc

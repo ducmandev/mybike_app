@@ -1,6 +1,6 @@
 // Screen 2: Power Control (Charging) — Chuyên biệt hóa cho Xe Máy Điện Dat Bike
 // Đồng bộ 100% với Telemetry thật từ xe (điện áp, dòng điện, công suất)
-// và tích hợp chọn Profile sạc Era (8a2b0d10) + Nút mở Bác Sĩ Pin 24-Cell.
+// và tích hợp chọn Profile sạc Era (8a2b0d10 — chỉ dòng Era E1/E2) + Nút mở Bác Sĩ Pin.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,6 +52,10 @@ class _ChargingScreenState extends ConsumerState<ChargingScreen> {
     final connected = data.phase == BlePhase.connected;
     final hasTelemetry = connected && data.hasTelemetry;
 
+    final bikeModel = data.bikeModel;
+    final nomV = bikeModel.nominalVoltage;
+    final nomVLabel = nomV % 1 == 0 ? '${nomV.round()}V' : '${nomV.toStringAsFixed(1)}V';
+
     final isCharging = hasTelemetry && (data.isChargingPresent || (data.telemetryPhase ?? 0.0) > 0.5);
     final percent = data.percent;
     final percentStr = (hasTelemetry && percent != null) ? '$percent' : '--';
@@ -61,7 +65,7 @@ class _ChargingScreenState extends ConsumerState<ChargingScreen> {
     final rawKmLeft = data.kmLeft ?? 0.0;
     final kmLeftVal = (hasTelemetry && rawKmLeft > 0)
         ? rawKmLeft.round()
-        : (percent != null ? ((percent / 100.0) * 270).round() : null);
+        : (percent != null ? ((percent / 100.0) * bikeModel.maxRangeKm).round() : null);
     final kmLeftStr = (hasTelemetry && kmLeftVal != null) ? '$kmLeftVal' : '--';
 
     final etaSec = data.etaSec ?? 0;
@@ -229,7 +233,9 @@ class _ChargingScreenState extends ConsumerState<ChargingScreen> {
                   StatusPill(
                     color: AppColors.primary,
                     icon: Icons.bolt_rounded,
-                    label: isCharging ? 'Cổng sạc Dat Charge' : 'Chuẩn sạc 72V Li-ion',
+                    label: isCharging
+                        ? 'Cổng sạc Dat Charge'
+                        : 'Pack $nomVLabel · ${bikeModel.packTopologyLabel}',
                   ),
                 ],
               ),
@@ -385,39 +391,81 @@ class _ChargingScreenState extends ConsumerState<ChargingScreen> {
 
                     const Divider(color: AppColors.panelBorder, height: 26, thickness: 1),
 
-                    // Hàng 4: Chọn Profile sạc Era (8a2b0d10)
-                    Text(
-                      'Cấu Hình Profile Sạc (Era 8a2b0d10)',
-                      style: AppTypography.labelLg(color: AppColors.textPrimary).copyWith(
-                        fontSize: 13.5,
+                    // Hàng 4: Chọn Profile sạc Era (8a2b0d10 — chỉ dòng Era E1/E2)
+                    if (bikeModel.supportsChargingProfile) ...[
+                      Text(
+                        'Cấu Hình Profile Sạc (Era 8a2b0d10)',
+                        style: AppTypography.labelLg(color: AppColors.textPrimary).copyWith(
+                          fontSize: 13.5,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        _profilePill('Tiêu Chuẩn', 'Standard', data.chargingProfile == 0, connected, () async {
-                          ref.read(bleProvider.notifier).setChargingProfile(0);
-                          final res = await ref.read(bleProvider.notifier).setFwChargingProfile(0);
-                          _showSnack(res);
-                        }),
-                        const SizedBox(width: 8),
-                        _profilePill('Sạc Nhanh', 'Fast', data.chargingProfile == 1, connected, () async {
-                          ref.read(bleProvider.notifier).setChargingProfile(1);
-                          final res = await ref.read(bleProvider.notifier).setFwChargingProfile(1);
-                          _showSnack(res);
-                        }),
-                        const SizedBox(width: 8),
-                        _profilePill('Tăng Tốc', 'Boost', data.chargingProfile == 2, connected, () async {
-                          ref.read(bleProvider.notifier).setChargingProfile(2);
-                          final res = await ref.read(bleProvider.notifier).setFwChargingProfile(2);
-                          _showSnack(res);
-                        }),
-                      ],
-                    ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          _profilePill('Standard', 'Tiêu chuẩn', data.chargingProfile == 0, connected, () async {
+                            final res = await ref.read(bleProvider.notifier).setChargingProfile(0);
+                            _showSnack(res);
+                          }),
+                          const SizedBox(width: 8),
+                          _profilePill('Fast', 'Mặc định NVS', data.chargingProfile == 1, connected, () async {
+                            final res = await ref.read(bleProvider.notifier).setChargingProfile(1);
+                            _showSnack(res);
+                          }),
+                          const SizedBox(width: 8),
+                          _profilePill('Boost', 'Phiên hiện tại', data.chargingProfile == 2, connected, () async {
+                            final res = await ref.read(bleProvider.notifier).setChargingProfile(2);
+                            _showSnack(res);
+                          }),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '0 = Standard · 1 = Fast (mặc định lưu NVS) · 2 = Boost (chỉ phiên hiện tại)',
+                        style: AppTypography.labelSm(color: AppColors.textDim)
+                            .copyWith(fontSize: 10.5, letterSpacing: 0),
+                      ),
+                    ] else ...[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.panelSecondary,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.panelBorder),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.info_outline_rounded, size: 18, color: AppColors.textMuted),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Profile sạc nhanh chỉ hỗ trợ trên dòng Era (E1/E2)',
+                                    style: AppTypography.labelMd(
+                                      color: AppColors.textPrimary,
+                                      fontWeight: FontWeight.w700,
+                                    ).copyWith(letterSpacing: 0),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Chuyển đổi Standard / Fast / Boost (8a2b0d10) yêu cầu phần cứng bộ điều khiển sạc ChargerOp trên Era. ${bikeModel.displayName} (${bikeModel.packTopologyLabel} · ${bikeModel.maxRangeKm} km) sạc tự động theo BMS.',
+                                    style: AppTypography.bodySm(color: AppColors.textDim)
+                                        .copyWith(fontSize: 11.5),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
 
                     const SizedBox(height: 20),
 
-                    // Hàng 5: Nút mở Bác Sĩ Pin 24-Cell
+                    // Hàng 5: Nút mở Bác Sĩ Pin theo cấu hình pack thực tế của model
                     SizedBox(
                       width: double.infinity,
                       height: 50,
@@ -432,11 +480,13 @@ class _ChargingScreenState extends ConsumerState<ChargingScreen> {
                         ),
                         icon: const Icon(Icons.medical_services_outlined, size: 20),
                         label: Text(
-                          'Bác Sĩ Pin & Chẩn Đoán 24 Cell',
+                          'Bác Sĩ Pin & Chẩn Đoán ${bikeModel.seriesCells}S (${bikeModel.packTopologyLabel})',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: AppTypography.labelLg(
                             color: AppColors.onTertiary,
                             fontWeight: FontWeight.w700,
-                          ).copyWith(fontSize: 15, letterSpacing: 0.3),
+                          ).copyWith(fontSize: 14, letterSpacing: 0.2),
                         ),
                         onPressed: () {
                           Navigator.of(context).push(

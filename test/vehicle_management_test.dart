@@ -1,6 +1,17 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mybike_app/core/ble/ble_controller.dart';
+import 'package:mybike_app/features/settings/vehicle_management_screen.dart';
+
+class _GarageMockBleController extends BleController {
+  final BleState initialState;
+  _GarageMockBleController(this.initialState);
+
+  @override
+  BleState build() => initialState;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -229,6 +240,40 @@ void main() {
       expect(switched.activeBikeId, 'BIKE_2');
       expect(switched.bikeName, 'Weaver++');
       expect(switched.savedBikes.length, 2);
+    });
+  });
+
+  group('VehicleManagementScreen 11-Model Dropdown Tests', () {
+    testWidgets('Manual Add dialog lists all 11 Dat Bike models from BikeModel', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            bleProvider.overrideWith(
+              () => _GarageMockBleController(const BleState(phase: BlePhase.idle)),
+            ),
+          ],
+          child: const MaterialApp(
+            home: VehicleManagementScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('THÊM XE'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Nhập thông tin thủ công'));
+      await tester.pumpAndSettle();
+
+      final dropdown = find.byType(DropdownButtonFormField<BikeModel>);
+      expect(dropdown, findsOneWidget);
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+
+      expect(BikeModel.values.length, 11);
+      for (final model in BikeModel.values) {
+        final shortName = model.displayName.replaceFirst('Dat Bike ', '');
+        expect(find.text('$shortName (${model.code})'), findsWidgets);
+      }
     });
   });
 }

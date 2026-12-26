@@ -38,6 +38,7 @@ typedef _DashBleView = ({
   BlePhase phase,
   String? bikeName,
   BikeModel bikeModel,
+  String? firmwareVersion,
   bool dashboardEncrypted,
   String? message,
   bool isLocked,
@@ -331,21 +332,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     }
   }
 
-  List<String> _decodeErrors(int errorCode) {
-    if (errorCode == 0) return ['✅ Tất cả hệ thống hoạt động hoàn hảo'];
-    final errors = <String>[];
-    if ((errorCode & (1 << 0)) != 0) errors.add('⚠️ Lỗi cảm biến tay ga (Throttle Fault)');
-    if ((errorCode & (1 << 1)) != 0) errors.add('⚠️ Lỗi cảm biến Hall động cơ (Motor Hall)');
-    if ((errorCode & (1 << 2)) != 0) errors.add('⚠️ Lỗi quá dòng động cơ (Over-Current)');
-    if ((errorCode & (1 << 3)) != 0) errors.add('⚠️ Lỗi quá nhiệt ECU (ECU Overheat)');
-    if ((errorCode & (1 << 4)) != 0) errors.add('⚠️ Lỗi giao tiếp BMS (BMS Comm Fault)');
-    if ((errorCode & (1 << 5)) != 0) errors.add('⚠️ Lỗi quá nhiệt Pin (Battery Overheat)');
-    if ((errorCode & (1 << 6)) != 0) errors.add('⚠️ Cảnh báo điện áp pin thấp (Low Voltage)');
-    if ((errorCode & (1 << 7)) != 0) errors.add('⚠️ Lỗi công tắc ngắt phanh (Brake Cutoff)');
-    if (errors.isEmpty) errors.add('⚠️ Mã lỗi hệ thống: 0x${errorCode.toRadixString(16).toUpperCase()}');
-    return errors;
-  }
-
   @override
   Widget build(BuildContext context) {
     final ble = ref.watch(
@@ -354,6 +340,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           phase: s.phase,
           bikeName: s.bikeName,
           bikeModel: s.bikeModel,
+          firmwareVersion: s.firmwareVersion,
           dashboardEncrypted: s.dashboardEncrypted,
           message: s.message,
           isLocked: s.isLocked,
@@ -365,8 +352,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final m = _msg ??
         (ble.fallbackTelemetry ??
             (BikeLogMsg()
-              ..model = (ble.bikeName ?? 'Dat Bike Quantum')
-              ..version = '1.14.0'
+              ..model = (ble.bikeName ?? ble.bikeModel.displayName)
+              ..version = (ble.firmwareVersion ?? '')
               ..state = BikeState.standBy));
 
     final trip = ble.trip;
@@ -450,7 +437,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           actions: [
             IconButton(
               icon: const Icon(Icons.battery_charging_full_rounded),
-              tooltip: 'Bác Sĩ Pin & OBD 24-Cell',
+              tooltip: 'Bác Sĩ Pin ${ble.bikeModel.packTopologyLabel} & OBD',
               onPressed: () => Navigator.of(context).pushNamed('/battery'),
             ),
             IconButton(
@@ -723,11 +710,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         if (_activeTab == 0)
           _buildTripPanel(trip, m)
         else
-          _buildDiagnosticsPanel(m),
+          _buildDiagnosticsPanel(m, ble.bikeModel),
         const SizedBox(height: 12),
 
         // 5. Thông tin phần cứng & dòng tải
-        _buildHardwareInfo(m),
+        _buildHardwareInfo(m, ble),
         const SizedBox(height: 14),
 
         // 6. Footer đồng bộ telemetry
@@ -1041,11 +1028,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           ),
           const SizedBox(width: 8),
 
-          // 3. KHÓA XE (LOCK / UNLOCK - ẨN CÒI - CHỈ CHO DÒNG CÓ HỖ TRỢ KHÓA ĐIỆN TỬ)
+          // 3. KHÓA CHỐNG TRỘM (IMMOBILIZER - CHỈ CHO DÒNG HỖ TRỢ)
           if (ble.bikeModel.supportsImmobilizerLock)
             Expanded(
               child: Tooltip(
-                message: isLocked ? 'Mở khóa an toàn' : 'Khóa xe (Anti-theft)',
+                message: isLocked ? 'Mở khóa an toàn' : 'Khóa Chống Trộm (Immobilizer)',
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: isLocked ? AppColors.error : _surfaceContainerHigh,
@@ -1880,7 +1867,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  Widget _buildDiagnosticsPanel(BikeLogMsg m) {
+  Widget _buildDiagnosticsPanel(BikeLogMsg m, BikeModel bikeModel) {
+    final decodedErrors = decodeBikeErrorMask(m.error);
+
     return Panel(
       color: _panel,
       borderColor: _panelBorder,
@@ -1930,30 +1919,69 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
           _buildSectionTitle('CHẨN ĐOÁN & MÃ LỖI HỆ THỐNG'),
           const SizedBox(height: 8),
-          for (final errLine in _decodeErrors(m.error))
+          if (decodedErrors.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
                 children: [
-                  Icon(
-                    m.error == 0 ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+                  const Icon(
+                    Icons.check_circle_rounded,
                     size: 18,
-                    color: m.error == 0 ? AppColors.tertiary : AppColors.error,
+                    color: AppColors.tertiary,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      errLine,
+                      'Tất cả hệ thống hoạt động hoàn hảo',
                       style: GoogleFonts.plusJakartaSans(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
-                        color: m.error == 0 ? AppColors.tertiary : AppColors.error,
+                        color: AppColors.tertiary,
                       ),
                     ),
                   ),
                 ],
               ),
-            ),
+            )
+          else
+            for (final err in decodedErrors)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      err.critical ? Icons.error_outline_rounded : Icons.warning_amber_rounded,
+                      size: 18,
+                      color: err.critical ? AppColors.error : AppColors.amber,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '[ERR-${err.code}] ${err.title}',
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: err.critical ? AppColors.error : AppColors.amber,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            err.detail,
+                            style: GoogleFonts.plusJakartaSans(
+                              fontSize: 11.5,
+                              color: _textDim,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           const SizedBox(height: 12),
           SizedBox(
             width: double.infinity,
@@ -1966,7 +1994,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
               icon: const Icon(Icons.battery_charging_full_rounded, size: 18),
               label: Text(
-                'MỞ BÁC SĨ PIN 24-CELL & OBD CHI TIẾT',
+                'MỞ BÁC SĨ PIN ${bikeModel.seriesCells}S (${bikeModel.packTopologyLabel}) & OBD',
                 style: GoogleFonts.spaceGrotesk(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -1981,7 +2009,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     );
   }
 
-  Widget _buildHardwareInfo(BikeLogMsg m) {
+  Widget _buildHardwareInfo(BikeLogMsg m, _DashBleView ble) {
+    final fwVer = (ble.firmwareVersion != null && ble.firmwareVersion!.trim().isNotEmpty)
+        ? ble.firmwareVersion!.trim()
+        : (m.version.trim().isNotEmpty ? m.version.trim() : '—');
+
     return Panel(
       color: _panel,
       borderColor: _panelBorder,
@@ -1997,9 +2029,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           _infoRow('Xi-nhan & Đèn',
               '${m.left ? "← Trái  " : ""}${m.right ? "Phải →  " : ""}${!m.left && !m.right ? "Tắt" : ""}'),
           _divider(),
+          _infoRow('Cấu hình Pack Pin', '${ble.bikeModel.packTopologyLabel} (${ble.bikeModel.seriesCells}S)'),
+          _divider(),
           _infoRow('Số khung xe', m.frame.isEmpty ? '—' : m.frame),
           _divider(),
-          _infoRow('Phiên bản Firmware', m.version.isEmpty ? '1.14.0' : m.version),
+          _infoRow('Phiên bản Firmware', fwVer),
         ],
       ),
     );
@@ -2038,15 +2072,27 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         children: [
-          Text(label, style: GoogleFonts.plusJakartaSans(color: _textDim, fontSize: 13.5)),
-          const Spacer(),
-          Text(
-            value,
-            style: GoogleFonts.spaceGrotesk(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: valueColor ?? _textPrimary,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.plusJakartaSans(color: _textDim, fontSize: 13.5),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: GoogleFonts.spaceGrotesk(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: valueColor ?? _textPrimary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],

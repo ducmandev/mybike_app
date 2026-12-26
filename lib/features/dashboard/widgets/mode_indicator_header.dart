@@ -26,9 +26,9 @@ class ModeIndicatorHeader extends StatelessWidget {
       return ('CHÂN CHỐNG HẠ', AppColors.amber);
     }
     return switch (state) {
-      BikeState.super_ => ('SPORT (S)', const Color(0xFFEA580C)),
+      BikeState.super_ => ('SUPER (S)', const Color(0xFFEA580C)),
       BikeState.drive => ('DRIVE (D)', AppColors.primary),
-      BikeState.turtle => ('ECO (E)', AppColors.tertiary),
+      BikeState.turtle => ('TURTLE (T)', AppColors.amber),
       BikeState.parking => ('ĐỖ XE (PARKING)', AppColors.amber),
       BikeState.reverse => ('LÙI (REVERSE)', const Color(0xFF8B5CF6)),
       BikeState.cruiseControl => ('CRUISE CONTROL', AppColors.secondary),

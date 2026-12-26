@@ -1,17 +1,17 @@
 // Screen 1: Home / Remote Control — Chuyên biệt hóa cho Xe Máy Điện Dat Bike
 // Thiết kế tham chiếu Geely EV nhưng tinh chỉnh 100% chuẩn tính năng xe máy điện:
 // - Header tên xe (Dat Bike Quantum S1 ⇄) + badge Bluetooth Connected.
-// - Cụm thông số: Quãng đường xe máy điện (270 km) font rộng.
+// - Cụm thông số: Quãng đường khả dụng theo model xe (font rộng).
 // - 2 thanh progress nhỏ:
-//     + Dung lượng Pin: 68% (185 km - xanh lá)
-//     + Quãng đường khả dụng tối đa: 270 km (xanh dương)
-// - Giữa màn hình: Ảnh xe máy điện Dat Bike Quantum (bike_hero.jpg).
+//     + Dung lượng Pin (% và km dự tính)
+//     + Quãng đường tối đa theo model xe
+// - Giữa màn hình: Ảnh xe máy điện Dat Bike.
 // - Card 4 nút điều khiển nhanh xe máy điện:
-//     1. Khóa cổ & Chống trộm (Lock)
+//     1. Khóa chống trộm (Immobilizer — khóa động cơ/cảnh báo điện tử)
 //     2. Bật / Tắt nguồn xe (Power - Keyless)
-//     3. Tìm xe trong bãi (Find Bike - Còi & Đèn)
-//     4. Mở khóa điện cốp xe 41L (Trunk Release)
-// - Card Parked Bike: Địa chỉ bãi đỗ thực tế + 2 nút tròn Đèn/Còi + Mini map định vị xe máy.
+//     3. Tìm xe trong bãi (Find Bike - Còi)
+//     4. Đồng bộ giờ Taplo (RTC)
+// - Card Parked Bike: Vị trí đỗ xe & Radar tìm xe.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -128,6 +128,12 @@ class _MyBikeScreenState extends ConsumerState<MyBikeScreen> {
   Future<void> _quickLockToggle() async {
     final ble = ref.read(bleProvider);
     final notifier = ref.read(bleProvider.notifier);
+
+    if (!ble.bikeModel.supportsImmobilizerLock) {
+      _heroSnack('Khóa Chống Trộm (Immobilizer) không hỗ trợ trên dòng Weaver (${ble.bikeModel.displayName}).');
+      return;
+    }
+
     if (ble.isLocked) {
       final msg = await notifier.unlockBike();
       _heroSnack(msg);
@@ -145,11 +151,11 @@ class _MyBikeScreenState extends ConsumerState<MyBikeScreen> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(
-          'Khóa Cổ & Chống Trộm',
+          'Khóa Chống Trộm (Immobilizer)',
           style: AppTypography.bodyLg(color: AppColors.textPrimary).copyWith(fontWeight: FontWeight.w700),
         ),
         content: Text(
-          'Hệ thống sẽ khóa chốt cổ điện tử và kích hoạt cảm biến cảnh báo chống dắt xe.',
+          'Hệ thống sẽ khóa động cơ điện tử (Immobilizer) và kích hoạt cảnh báo chống trộm xe.',
           style: AppTypography.bodyMd(color: AppColors.textDim).copyWith(fontSize: 14),
         ),
         actions: [
@@ -1645,6 +1651,7 @@ class _MyBikeScreenState extends ConsumerState<MyBikeScreen> {
     final telemetry = ref.watch(bleProvider.select((s) => s.lastTelemetry));
     final isLocked = ref.watch(bleProvider.select((s) => s.isLocked));
     final bikeName = ref.watch(bleProvider.select((s) => s.bikeName));
+    final bikeModel = ref.watch(bleProvider.select((s) => s.bikeModel));
     final hasDevice = ref.watch(bleProvider.select((s) => s.device != null));
     final savedBikesCount = ref.watch(bleProvider.select((s) => s.savedBikes.length));
     final isFindingBike = ref.watch(bleProvider.select((s) => s.isFindingBike));
@@ -1652,9 +1659,10 @@ class _MyBikeScreenState extends ConsumerState<MyBikeScreen> {
     final connected = phase == BlePhase.connected;
     final hasTelemetry = connected && telemetry != null;
     final percent = telemetry?.percent ?? 0;
+    final maxRangeKm = bikeModel.maxRangeKm;
     final kmLeftVal = (telemetry != null && telemetry.kmLeft > 0)
         ? telemetry.kmLeft.round()
-        : (hasTelemetry ? ((percent / 100.0) * 270).round() : null);
+        : (hasTelemetry ? ((percent / 100.0) * maxRangeKm).round() : null);
     final percentDisplay = hasTelemetry ? '$percent' : '--';
     final kmLeftDisplay = hasTelemetry ? '$kmLeftVal' : '--';
     final speed = telemetry?.speed ?? 0.0;
@@ -1899,7 +1907,7 @@ class _MyBikeScreenState extends ConsumerState<MyBikeScreen> {
                     ),
                   ),
                   const SizedBox(width: 14),
-                  // Quãng đường tiêu chuẩn tối đa khi đầy pin: 270 km
+                  // Quãng đường tiêu chuẩn tối đa khi đầy pin theo model xe
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1913,7 +1921,7 @@ class _MyBikeScreenState extends ConsumerState<MyBikeScreen> {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        '270 km Max',
+                        '$maxRangeKm km Max',
                         style: AppTypography.headlineSm(color: AppColors.textPrimary).copyWith(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
@@ -2108,77 +2116,120 @@ class _MyBikeScreenState extends ConsumerState<MyBikeScreen> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
                         children: [
-                          // 1. Khóa Cổ & Chống Trộm
-                          _quickActionButton(
-                            icon: isLocked
-                                ? GeelyIcons.lock(
-                                    color: AppColors.red,
-                                    size: 24,
-                                  )
-                                : GeelyIcons.lockOpen(
-                                    color: AppColors.primary,
-                                    size: 24,
-                                  ),
-                            label: isLocked ? 'Mở Khóa' : 'Khóa Cổ',
-                            onTap: _quickLockToggle,
-                            active: isLocked,
-                            activeColor: AppColors.red.withValues(alpha: 0.08),
-                            activeBorderColor: AppColors.red.withValues(alpha: 0.30),
+                          // 1. Khóa Chống Trộm (Immobilizer — chỉ hỗ trợ Quantum/Era)
+                          Expanded(
+                            child: _quickActionButton(
+                              icon: !bikeModel.supportsImmobilizerLock
+                                  ? GeelyIcons.lockOpen(
+                                      color: AppColors.textMuted,
+                                      size: 24,
+                                    )
+                                  : (isLocked
+                                      ? GeelyIcons.lock(
+                                          color: AppColors.red,
+                                          size: 24,
+                                        )
+                                      : GeelyIcons.lockOpen(
+                                          color: AppColors.primary,
+                                          size: 24,
+                                        )),
+                              label: !bikeModel.supportsImmobilizerLock
+                                  ? 'Chống Trộm'
+                                  : (isLocked ? 'Mở Khóa' : 'Khóa Chống Trộm'),
+                              onTap: _quickLockToggle,
+                              active: bikeModel.supportsImmobilizerLock && isLocked,
+                              disabled: !bikeModel.supportsImmobilizerLock,
+                              activeColor: AppColors.red.withValues(alpha: 0.08),
+                              activeBorderColor: AppColors.red.withValues(alpha: 0.30),
+                            ),
                           ),
 
                           // 2. Bật / Tắt Nguồn Xe Máy Điện (Keyless Power)
-                          _quickActionButton(
-                            icon: Icon(
-                              Icons.power_settings_new_rounded,
-                              color: isBikeOn ? AppColors.tertiary : AppColors.textDim,
-                              size: 24,
+                          Expanded(
+                            child: _quickActionButton(
+                              icon: Icon(
+                                Icons.power_settings_new_rounded,
+                                color: isBikeOn ? AppColors.tertiary : AppColors.textDim,
+                                size: 24,
+                              ),
+                              label: isBikeOn ? 'Tắt Máy' : 'Bật Xe',
+                              onTap: _quickPowerToggle,
+                              active: isBikeOn,
+                              activeColor: AppColors.tertiary.withValues(alpha: 0.10),
+                              activeBorderColor: AppColors.tertiary.withValues(alpha: 0.35),
                             ),
-                            label: isBikeOn ? 'Tắt Máy' : 'Bật Xe',
-                            onTap: _quickPowerToggle,
-                            active: isBikeOn,
-                            activeColor: AppColors.tertiary.withValues(alpha: 0.10),
-                            activeBorderColor: AppColors.tertiary.withValues(alpha: 0.35),
                           ),
 
-                          // 3. Tìm Xe Trong Bãi (Còi & Đèn Định Vị - Mở Precision Radar)
-                          _quickActionButton(
-                            icon: isFindingBike
-                                ? const Icon(
-                                    Icons.volume_off_rounded,
-                                    color: AppColors.red,
-                                    size: 24,
-                                  )
-                                : GeelyIcons.findBike(
-                                    color: AppColors.primary,
-                                    size: 24,
-                                  ),
-                            label: isFindingBike ? 'Tắt Còi' : 'Tìm Xe',
-                            onTap: () {
-                              if (isFindingBike) {
-                                _quickFindBike();
-                              } else {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(builder: (_) => const FindMyBikeScreen()),
-                                );
-                              }
-                            },
-                            active: isFindingBike,
-                            activeColor: AppColors.red.withValues(alpha: 0.08),
-                            activeBorderColor: AppColors.red.withValues(alpha: 0.30),
+                          // 3. Tìm Xe Trong Bãi (Còi Định Vị - Mở Precision Radar)
+                          Expanded(
+                            child: _quickActionButton(
+                              icon: isFindingBike
+                                  ? const Icon(
+                                      Icons.volume_off_rounded,
+                                      color: AppColors.red,
+                                      size: 24,
+                                    )
+                                  : GeelyIcons.findBike(
+                                      color: AppColors.primary,
+                                      size: 24,
+                                    ),
+                              label: isFindingBike ? 'Tắt Còi' : 'Tìm Xe',
+                              onTap: () {
+                                if (isFindingBike) {
+                                  _quickFindBike();
+                                } else {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(builder: (_) => const FindMyBikeScreen()),
+                                  );
+                                }
+                              },
+                              active: isFindingBike,
+                              activeColor: AppColors.red.withValues(alpha: 0.08),
+                              activeBorderColor: AppColors.red.withValues(alpha: 0.30),
+                            ),
                           ),
 
                           // 4. Đồng bộ thời gian thực Taplo (RTC)
-                          _quickActionButton(
-                            icon: GeelyIcons.clock(
-                              color: AppColors.textPrimary,
-                              size: 24,
+                          Expanded(
+                            child: _quickActionButton(
+                              icon: GeelyIcons.clock(
+                                color: AppColors.textPrimary,
+                                size: 24,
+                              ),
+                              label: 'Đồng bộ giờ',
+                              onTap: _quickSyncTime,
                             ),
-                            label: 'Đồng bộ giờ',
-                            onTap: _quickSyncTime,
                           ),
                         ],
                       ),
                     ),
+
+                    if (!bikeModel.supportsImmobilizerLock)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: AppColors.panelSecondary,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.panelBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.info_outline_rounded, size: 14, color: AppColors.textMuted),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  'Khóa Chống Trộm (Immobilizer) không hỗ trợ trên dòng Weaver.',
+                                  style: AppTypography.labelSm(color: AppColors.textDim)
+                                      .copyWith(fontSize: 11, letterSpacing: 0),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
 
                     const PanelDivider(indent: 0, endIndent: 0),
 
@@ -3276,50 +3327,64 @@ class _MyBikeScreenState extends ConsumerState<MyBikeScreen> {
     required String label,
     required VoidCallback onTap,
     bool active = false,
+    bool disabled = false,
     Color? activeColor,
     Color? activeBorderColor,
   }) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: active
-                  ? (activeColor ?? AppColors.primary.withValues(alpha: 0.08))
-                  : AppColors.panelSecondary,
-              border: Border.all(
-                color: active
-                    ? (activeBorderColor ?? AppColors.primary.withValues(alpha: 0.25))
-                    : AppColors.panelBorder,
-                width: 1,
+      child: Opacity(
+        opacity: disabled ? 0.5 : 1.0,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: active
+                      ? (activeColor ?? AppColors.primary.withValues(alpha: 0.08))
+                      : AppColors.panelSecondary,
+                  border: Border.all(
+                    color: active
+                        ? (activeBorderColor ?? AppColors.primary.withValues(alpha: 0.25))
+                        : AppColors.panelBorder,
+                    width: 1,
+                  ),
+                  boxShadow: active
+                      ? [
+                          BoxShadow(
+                            color: (activeBorderColor ?? AppColors.primary).withValues(alpha: 0.15),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Center(child: icon),
               ),
-              boxShadow: active
-                  ? [
-                      BoxShadow(
-                        color: (activeBorderColor ?? AppColors.primary).withValues(alpha: 0.15),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ]
-                  : null,
-            ),
-            child: Center(child: icon),
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  textAlign: TextAlign.center,
+                  style: AppTypography.labelMd(
+                    color: disabled
+                        ? AppColors.textMuted
+                        : (active ? AppColors.textPrimary : AppColors.textDim),
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  ).copyWith(fontSize: 11.5, letterSpacing: 0.1),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            style: AppTypography.labelMd(
-              color: active ? AppColors.textPrimary : AppColors.textDim,
-              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-            ).copyWith(fontSize: 11.5, letterSpacing: 0.2),
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -81,11 +81,11 @@ class BikeLogMsg {
       case BikeState.drive:
         return 'DRIVE (D)';
       case BikeState.super_:
-        return 'SPORT (S)';
+        return 'SUPER (S)';
       case BikeState.reverse:
         return 'REVERSE (R)';
       case BikeState.turtle:
-        return 'ECO (E)';
+        return 'TURTLE (T)';
       case BikeState.parking:
         return 'PARKING (P)';
       case BikeState.standBy:
@@ -106,7 +106,7 @@ class BikeLogMsg {
       case BikeState.reverse:
         return 'R';
       case BikeState.turtle:
-        return 'E';
+        return 'T';
       case BikeState.parking:
         return 'P';
       case BikeState.drive:
@@ -503,40 +503,160 @@ void _skip(_Reader r, int wire) {
 //   [33:37] u32 LE — ERROR (mã lỗi hệ thống: 0=bình thường)
 //   [37:41] f32 LE — KM LEFT (km) (quãng đường đi được còn lại, ví dụ: 171.4 km)
 // ---------------------------------------------------------------------------
-BikeLogMsg decodeDashboardStruct(Uint8List pt) {
+/// Một bit lỗi trong `errorCode` 32-bit của gói Dashboard (`[33..36]` u32 LE).
+/// Bảng ánh xạ đã xác minh trực tiếp từ `setError(bit)` trong `vcu-1.15.0` & `mainPcb-1.15.0`.
+class BikeErrorBit {
+  final int bit;
+  final int mask;
+  final String code;
+  final String title;
+  final String detail;
+  final bool critical;
+
+  const BikeErrorBit({
+    required this.bit,
+    required this.mask,
+    required this.code,
+    required this.title,
+    required this.detail,
+    required this.critical,
+  });
+}
+
+/// Giải mã bitmask 32-bit `errorMask` (Dashboard `[33..36]`) thành danh sách bit lỗi đang kích hoạt.
+List<BikeErrorBit> decodeBikeErrorMask(int errorMask) {
+  if (errorMask <= 0) return const [];
+  final out = <BikeErrorBit>[];
+  for (var bit = 0; bit < 32; bit++) {
+    final mask = 1 << bit;
+    if ((errorMask & mask) == 0) continue;
+    switch (bit) {
+      case 0:
+        out.add(BikeErrorBit(
+          bit: 0,
+          mask: mask,
+          code: '001',
+          title: 'Chênh lệch điện áp Controller / BMS',
+          detail:
+              'Điện áp bộ điều tốc và BMS lệch ≥ 10.0V khi cả hai > 0V (sụt áp bus nguồn / contactor / precharge).',
+          critical: true,
+        ));
+      case 1:
+        out.add(BikeErrorBit(
+          bit: 1,
+          mask: mask,
+          code: '002',
+          title: 'Mã lỗi dự phòng (Bit 1)',
+          detail: 'Bit 1 chưa được sử dụng trong firmware 1.14/1.15.',
+          critical: false,
+        ));
+      case 2:
+        out.add(BikeErrorBit(
+          bit: 2,
+          mask: mask,
+          code: '004',
+          title: 'Sai lệch hash firmware LCD / FrontPCB',
+          detail:
+              'Firmware màn hình LCD không khớp MainPCB (Gen 1/2 — xe tự ngắt nguồn).',
+          critical: true,
+        ));
+      case 3:
+        out.add(BikeErrorBit(
+          bit: 3,
+          mask: mask,
+          code: '008',
+          title: 'Lỗi điện áp cao cảm biến tay ga / đầu vào',
+          detail:
+              'Tín hiệu cảm biến vượt 3.0V — chốt lỗi cho tới khi cả đầu vào controller và cảm biến hạ dưới ngưỡng nhả.',
+          critical: true,
+        ));
+      case 4:
+        out.add(BikeErrorBit(
+          bit: 4,
+          mask: mask,
+          code: '016',
+          title: 'Thiếu bộ nhớ Heap (Low Free Heap)',
+          detail: 'Bộ nhớ heap trống của VCU/MainPCB giảm xuống dưới 5000 byte.',
+          critical: false,
+        ));
+      case 5:
+        out.add(BikeErrorBit(
+          bit: 5,
+          mask: mask,
+          code: '032',
+          title: 'Sai cấu hình pack pin BMS',
+          detail: 'Hồ sơ pack pin BMS không khớp với cấu hình model xe.',
+          critical: true,
+        ));
+      case 6:
+        out.add(BikeErrorBit(
+          bit: 6,
+          mask: mask,
+          code: '064',
+          title: 'Sai cấu hình phần cứng điều tốc',
+          detail:
+              'Mã cấu hình Controller / VESC / PCU không khớp với bikeModel lưu trong NVS.',
+          critical: true,
+        ));
+      case 7:
+        out.add(BikeErrorBit(
+          bit: 7,
+          mask: mask,
+          code: '128',
+          title: 'Khóa dịch vụ Grab Fleet (grab-dsvc)',
+          detail: 'Xe đang bị khóa / vô hiệu hóa bởi mô-đun Grab IoT.',
+          critical: true,
+        ));
+      default:
+        final hex = '0x${mask.toRadixString(16).toUpperCase()}';
+        out.add(BikeErrorBit(
+          bit: bit,
+          mask: mask,
+          code: mask.toString().padLeft(3, '0'),
+          title: 'Lỗi không xác định (Bit $bit)',
+          detail: 'Error bit $bit (code $hex)',
+          critical: false,
+        ));
+    }
+  }
+  return out;
+}
+
+BikeLogMsg decodeDashboardStruct(Uint8List pt, {String? firmwareVersion}) {
   final m = BikeLogMsg();
   m.model = 'Dat Bike';
-  m.version = '1.14.0';
+  m.version = firmwareVersion?.trim() ?? '';
   if (pt.length < 15) return m;
 
-  final bd = ByteData.sublistView(pt);
-  if (pt.length >= 4) m.odo = bd.getFloat32(0, Endian.little);
-  if (pt.length >= 8) m.speed = bd.getFloat32(4, Endian.little);
-  if (pt.length >= 12) m.phase = bd.getFloat32(8, Endian.little);
-  if (pt.length >= 13) m.left = pt[12] != 0;
-  if (pt.length >= 14) m.right = pt[13] != 0;
-  if (pt.length >= 15) m.parking = pt[14] != 0;
-  if (pt.length >= 19) {
+  final slice = pt.length > 41 ? Uint8List.sublistView(pt, 0, 41) : pt;
+  final bd = ByteData.sublistView(slice);
+  if (slice.length >= 4) m.odo = bd.getFloat32(0, Endian.little);
+  if (slice.length >= 8) m.speed = bd.getFloat32(4, Endian.little);
+  if (slice.length >= 12) m.phase = bd.getFloat32(8, Endian.little);
+  if (slice.length >= 13) m.left = slice[12] != 0;
+  if (slice.length >= 14) m.right = slice[13] != 0;
+  if (slice.length >= 15) m.parking = slice[14] != 0;
+  if (slice.length >= 19) {
     m.voltage = bd.getFloat32(15, Endian.little);
   } else {
     m.voltage = 72.0;
   }
-  if (pt.length >= 20) {
-    m.percent = pt[19];
+  if (slice.length >= 20) {
+    m.percent = slice[19];
   } else {
     m.percent = 50;
   }
-  if (pt.length >= 24) m.bmsTemp = bd.getFloat32(20, Endian.little);
-  if (pt.length >= 28) m.motor = bd.getFloat32(24, Endian.little);
-  if (pt.length >= 32) m.ecu = bd.getFloat32(28, Endian.little);
-  if (pt.length >= 33) {
-    m.state = BikeState.fromInt(pt[32]);
+  if (slice.length >= 24) m.bmsTemp = bd.getFloat32(20, Endian.little);
+  if (slice.length >= 28) m.motor = bd.getFloat32(24, Endian.little);
+  if (slice.length >= 32) m.ecu = bd.getFloat32(28, Endian.little);
+  if (slice.length >= 33) {
+    m.state = BikeState.fromInt(slice[32]);
   } else {
     m.state = (!m.parking && m.speed > 0.5)
         ? BikeState.drive
         : (m.parking ? BikeState.parking : BikeState.standBy);
   }
-  if (pt.length >= 37) m.error = bd.getUint32(33, Endian.little);
-  if (pt.length >= 41) m.kmLeft = bd.getFloat32(37, Endian.little);
+  if (slice.length >= 37) m.error = bd.getUint32(33, Endian.little);
+  if (slice.length >= 41) m.kmLeft = bd.getFloat32(37, Endian.little);
   return m;
 }

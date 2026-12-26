@@ -6,7 +6,6 @@ import 'package:mybike_app/core/ble/ble_controller.dart';
 import 'package:mybike_app/core/proto/bike_log.dart';
 import 'package:mybike_app/features/dashboard/dashboard_screen.dart';
 import 'package:mybike_app/features/home/my_bike_screen.dart';
-import 'package:mybike_app/features/settings/vehicle_settings_screen.dart';
 import 'package:mybike_app/ui/app_theme.dart';
 
 class TestBleController extends BleController {
@@ -19,7 +18,6 @@ class TestBleController extends BleController {
   @override
   Future<void> refreshFwSettings() async {}
 }
-
 
 void main() {
   group('Proximity Automation V2 (§4.6) toggles', () {
@@ -54,154 +52,171 @@ void main() {
       expect(container.read(bleProvider).walkUpRssiThreshold, isNull);
       expect(container.read(bleProvider).autoLockRssiThreshold, isNull);
 
-      // Kích hoạt tính năng phụ: Bật xe sẵn khi tới gần
       await notifier.setWalkUpAutoPowerOn(true);
       expect(container.read(bleProvider).walkUpAutoPowerOn, isTrue);
 
-      // Tùy chỉnh mức sóng khi tới gần
       await notifier.setWalkUpRssiThreshold(-50.0);
       expect(container.read(bleProvider).walkUpRssiThreshold, -50.0);
 
-      // Tùy chỉnh mức sóng khi rời xa
       await notifier.setAutoLockRssiThreshold(-88.5);
       expect(container.read(bleProvider).autoLockRssiThreshold, -88.5);
       expect(container.read(bleProvider).autoLockDistance, 2); // Xa
     });
   });
 
-
-  group('Immobilizer & Safe Speed Limit 60 km/h Logic Tests', () {
-    test('setSafeSpeedLimit60(true) sets both speedLimitMode and eceMode to 1', () async {
+  group('Immobilizer Lock Logic Tests', () {
+    test('setImmobilizerLocked(true/false) updates state on supported model when stationary', () async {
       final controller = TestBleController(
-        const BleState(phase: BlePhase.idle),
+        const BleState(
+          phase: BlePhase.idle,
+          bikeModel: BikeModel.qtS1,
+          isLocked: false,
+        ),
       );
       final container = ProviderContainer(
-        overrides: [
-          bleProvider.overrideWith(() => controller),
-        ],
+        overrides: [bleProvider.overrideWith(() => controller)],
       );
       addTearDown(container.dispose);
 
       final notifier = container.read(bleProvider.notifier);
-      final msg = await notifier.setSafeSpeedLimit60(true);
-
-      final state = container.read(bleProvider);
-      expect(state.speedLimitMode, 1);
-      expect(state.eceMode, 1);
-      expect(state.fwSpeedLimitRaw, 1);
-      expect(msg, contains('giới hạn tốc độ 60 km/h'));
-    });
-
-    test('setSafeSpeedLimit60(false) sets both to 0 and warns about VESC RAM power-cycle', () async {
-      final controller = TestBleController(
-        const BleState(phase: BlePhase.idle, speedLimitMode: 1, eceMode: 1, fwSpeedLimitRaw: 1),
-      );
-      final container = ProviderContainer(
-        overrides: [
-          bleProvider.overrideWith(() => controller),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final notifier = container.read(bleProvider.notifier);
-      final msg = await notifier.setSafeSpeedLimit60(false);
-      final state = container.read(bleProvider);
-      expect(state.speedLimitMode, 0);
-      expect(state.eceMode, 0);
-      expect(state.fwSpeedLimitRaw, 0);
-      expect(msg, contains('VESC'));
-      expect(msg, contains('RAM'));
-    });
-
-    test('setImmobilizer(true) sets isLocked to true when speed <= 0.5 km/h', () async {
-      final controller = TestBleController(
-        const BleState(phase: BlePhase.idle, isLocked: false),
-      );
-      final container = ProviderContainer(
-        overrides: [
-          bleProvider.overrideWith(() => controller),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      final notifier = container.read(bleProvider.notifier);
-      await notifier.setImmobilizer(true);
+      await notifier.setImmobilizerLocked(true);
       expect(container.read(bleProvider).isLocked, isTrue);
 
-      await notifier.setImmobilizer(false);
+      await notifier.setImmobilizerLocked(false);
       expect(container.read(bleProvider).isLocked, isFalse);
     });
 
-    test('setImmobilizer(true) is rejected when bike is moving (speed > 0.5 km/h)', () async {
+    test('setImmobilizerLocked(true) is rejected when bike is moving (speed > 0.5 km/h)', () async {
       final movingTelemetry = BikeLogMsg()..speed = 25.5;
       final controller = TestBleController(
         BleState(
           phase: BlePhase.connected,
+          bikeModel: BikeModel.qtS1,
           lastTelemetry: movingTelemetry,
           isLocked: false,
         ),
       );
       final container = ProviderContainer(
-        overrides: [
-          bleProvider.overrideWith(() => controller),
-        ],
+        overrides: [bleProvider.overrideWith(() => controller)],
       );
       addTearDown(container.dispose);
 
       final notifier = container.read(bleProvider.notifier);
-      final msg = await notifier.setImmobilizer(true);
+      final msg = await notifier.setImmobilizerLocked(true);
       expect(msg, contains('CẢNH BÁO'));
-      expect(msg, contains('Không thể khóa khi xe đang di chuyển'));
       expect(container.read(bleProvider).isLocked, isFalse);
+    });
+
+    test('setImmobilizerLocked is rejected on Weaver models (W200 / W200B / W++)', () async {
+      for (final weaverModel in const [BikeModel.w200, BikeModel.w200b, BikeModel.wPlus]) {
+        expect(weaverModel.supportsImmobilizerLock, isFalse);
+        final controller = TestBleController(
+          BleState(
+            phase: BlePhase.connected,
+            bikeModel: weaverModel,
+            isLocked: false,
+          ),
+        );
+        final container = ProviderContainer(
+          overrides: [bleProvider.overrideWith(() => controller)],
+        );
+        addTearDown(container.dispose);
+
+        final msg = await container.read(bleProvider.notifier).setImmobilizerLocked(true);
+        expect(msg.toLowerCase(), contains('không hỗ trợ'));
+        expect(container.read(bleProvider).isLocked, isFalse);
+      }
     });
   });
 
-  group('MyBikeScreen Immobilizer UI Tests', () {
-    testWidgets('MyBikeScreen displays Anti-theft Immobilizer controls when connected', (tester) async {
+  group('MyBikeScreen Immobilizer & Model Gating UI Tests', () {
+    testWidgets('MyBikeScreen displays accurate Immobilizer copy (never "Khóa Cổ") and dynamic maxRangeKm', (tester) async {
       final controller = TestBleController(
         const BleState(
           phase: BlePhase.connected,
-          bikeName: 'Dat Bike Quantum S',
+          bikeName: 'Dat Bike Quantum S3',
+          bikeModel: BikeModel.qtS3,
           isLocked: false,
         ),
       );
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            bleProvider.overrideWith(() => controller),
-          ],
-          child: const MaterialApp(
-            home: MyBikeScreen(),
-          ),
+          overrides: [bleProvider.overrideWith(() => controller)],
+          child: const MaterialApp(home: MyBikeScreen()),
         ),
       );
 
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(tester.takeException(), isNull);
-      expect(find.text('Khóa Cổ'), findsOneWidget);
+
+      // Không bao giờ dùng copy sai "Khóa Cổ" hay "chốt cổ"
+      expect(find.textContaining('Khóa Cổ'), findsNothing);
+      expect(find.textContaining('chốt cổ'), findsNothing);
+
+      // Copy chuẩn Immobilizer
+      expect(find.text('Khóa Chống Trộm'), findsOneWidget);
       expect(find.text('Tìm Xe'), findsOneWidget);
       expect(find.text('Đồng bộ giờ'), findsOneWidget);
+
+      // Quãng đường tối đa theo model động (không hardcode 270 km cho S3)
+      expect(find.text('${BikeModel.qtS3.maxRangeKm} km Max'), findsOneWidget);
+      expect(find.textContaining('không hỗ trợ trên dòng Weaver'), findsNothing);
+
+      // Nhấn nút Khóa Chống Trộm mở hộp thoại xác nhận với copy Immobilizer chuẩn
+      await tester.tap(find.text('Khóa Chống Trộm'));
+      await tester.pumpAndSettle();
+      expect(find.text('Khóa Chống Trộm (Immobilizer)'), findsOneWidget);
+      expect(find.textContaining('khóa động cơ điện tử'), findsOneWidget);
+      expect(find.textContaining('chốt cổ'), findsNothing);
+    });
+
+    testWidgets('MyBikeScreen gates Immobilizer on Weaver models with clear unsupported note', (tester) async {
+      final controller = TestBleController(
+        const BleState(
+          phase: BlePhase.connected,
+          bikeName: 'Dat Bike Weaver 200',
+          bikeModel: BikeModel.w200,
+          isLocked: false,
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [bleProvider.overrideWith(() => controller)],
+          child: const MaterialApp(home: MyBikeScreen()),
+        ),
+      );
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(tester.takeException(), isNull);
+
+      // Hiện ghi chú rõ ràng không hỗ trợ trên dòng Weaver
+      expect(find.textContaining('không hỗ trợ trên dòng Weaver'), findsOneWidget);
+      expect(find.text('${BikeModel.w200.maxRangeKm} km Max'), findsOneWidget);
+
+      // Chạm nút Chống Trộm không mở dialog khóa
+      await tester.tap(find.text('Chống Trộm'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
     });
 
     testWidgets('MyBikeScreen shows locked badge and unlock button when isLocked is true', (tester) async {
       final controller = TestBleController(
         const BleState(
           phase: BlePhase.connected,
-          bikeName: 'Dat Bike Quantum S',
+          bikeName: 'Dat Bike Quantum S1',
+          bikeModel: BikeModel.qtS1,
           isLocked: true,
         ),
       );
 
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [
-            bleProvider.overrideWith(() => controller),
-          ],
-          child: const MaterialApp(
-            home: MyBikeScreen(),
-          ),
+          overrides: [bleProvider.overrideWith(() => controller)],
+          child: const MaterialApp(home: MyBikeScreen()),
         ),
       );
 
@@ -210,67 +225,6 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.textContaining('Đang khóa an toàn'), findsWidgets);
       expect(find.text('Mở Khóa'), findsOneWidget);
-    });
-  });
-
-  group('VehicleSettingsScreen Cleaned Advanced Section UI Tests', () {
-    testWidgets('VehicleSettingsScreen hides deprecated 60 km/h & Grab controls and keeps BMS / Factory Reset', (tester) async {
-      tester.view.physicalSize = const Size(360 * 2.0, 2200 * 2.0);
-      tester.view.devicePixelRatio = 2.0;
-      addTearDown(() => tester.view.resetPhysicalSize());
-
-      final controller = TestBleController(
-        const BleState(
-          phase: BlePhase.connected,
-          bikeName: 'Dat Bike Quantum',
-          speedLimitMode: 1,
-          eceMode: 1,
-          grabMode: 1,
-        ),
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            bleProvider.overrideWith(() => controller),
-          ],
-          child: const MaterialApp(
-            home: VehicleSettingsScreen(),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-
-      final titleFinder = find.text('AN TOÀN XE');
-      await tester.scrollUntilVisible(titleFinder, 300, scrollable: find.byType(Scrollable).first);
-      expect(titleFinder, findsOneWidget);
-
-      final advFinder = find.text('NÂNG CAO & VẬN HÀNH THỬ NGHIỆM');
-      await tester.scrollUntilVisible(advFinder, 300, scrollable: find.byType(Scrollable).first);
-      expect(advFinder, findsOneWidget);
-      expect(find.text('Tắt hẳn BMS · Khôi phục cài đặt gốc BLE'), findsOneWidget);
-
-      // Mở mục nâng cao
-      await tester.tap(advFinder);
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-
-      // Các control cũ 60 km/h & Grab không còn hiển thị
-      expect(find.text('Giới hạn 60 km/h'), findsNothing);
-      expect(find.text('Không giới hạn'), findsNothing);
-      expect(find.textContaining('CHẾ ĐỘ GRAB'), findsNothing);
-
-      // BMS & Factory Reset vẫn hiển thị đầy đủ
-      final bmsFinder = find.text('TẮT HẲN BMS (ĐỖ LÂU)');
-      await tester.scrollUntilVisible(bmsFinder, 300, scrollable: find.byType(Scrollable).first);
-      expect(bmsFinder, findsOneWidget);
-
-      final resetFinder = find.text('FACTORY RESET CÀI ĐẶT BLE');
-      await tester.scrollUntilVisible(resetFinder, 300, scrollable: find.byType(Scrollable).first);
-      expect(resetFinder, findsOneWidget);
-      expect(tester.takeException(), isNull);
     });
   });
 
@@ -284,6 +238,7 @@ void main() {
         const BleState(
           phase: BlePhase.connected,
           bikeName: 'Dat Bike Quantum S',
+          bikeModel: BikeModel.qtS1,
         ),
       );
 
@@ -319,6 +274,8 @@ void main() {
         const BleState(
           phase: BlePhase.connected,
           bikeName: 'Dat Bike Quantum S1',
+          bikeModel: BikeModel.qtS1,
+          firmwareVersion: '1.15.0',
         ),
       );
 
@@ -333,11 +290,9 @@ void main() {
       final toggleBtn = find.byTooltip('Chế độ Taplo Đêm / Sáng');
       expect(toggleBtn, findsOneWidget);
 
-      // Default is Light Kinetic Stitch EV
       AnimatedContainer rootBg = tester.widget<AnimatedContainer>(find.byType(AnimatedContainer).first);
       expect((rootBg.decoration as BoxDecoration).color, AppColors.bg);
 
-      // Switch to Night Cockpit
       await tester.tap(toggleBtn);
       await tester.pumpAndSettle();
 

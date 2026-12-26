@@ -547,7 +547,7 @@ class BatteryRangeCapsule extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Bác Sĩ Pin & Chẩn đoán OBD 24-Cell',
+                  'Bác Sĩ Pin & Chẩn đoán OBD / BMS',
                   style: GoogleFonts.plusJakartaSans(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,

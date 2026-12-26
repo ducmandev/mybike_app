@@ -1,9 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mybike_app/core/ble/ble_controller.dart';
+import 'package:mybike_app/core/proto/bike_log.dart';
 import 'package:mybike_app/ui/gauge.dart';
 import 'package:mybike_app/ui/widgets.dart';
 import 'package:mybike_app/features/dashboard/dashboard_screen.dart';
+
+class _DashTestBleController extends BleController {
+  final BleState initialState;
+  _DashTestBleController(this.initialState);
+
+  @override
+  BleState build() => initialState;
+}
 
 void main() {
   testWidgets('SpeedGauge renders responsively without errors at various sizes', (tester) async {
@@ -118,25 +128,20 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    // Initially in normal mode: zoom button for speedometer exists
     final speedZoomBtn = find.byTooltip('Phóng to đồng hồ tốc độ');
     expect(speedZoomBtn, findsOneWidget);
 
-    // Zoom into Speedometer
     await tester.tap(speedZoomBtn);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    // Exit zoom button should appear
     final exitSpeedZoomBtn = find.byTooltip('Thu nhỏ về mặc định');
     expect(exitSpeedZoomBtn, findsOneWidget);
 
-    // Unzoom back to normal
     await tester.tap(exitSpeedZoomBtn);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    // Now test map zoom
     final mapZoomBtn = find.byTooltip('Phóng to bản đồ');
     expect(mapZoomBtn, findsOneWidget);
 
@@ -144,16 +149,95 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    // In map zoom mode, unzoom button appears
     final exitMapZoomBtn = find.byTooltip('Thu nhỏ về mặc định');
     expect(exitMapZoomBtn, findsWidgets);
 
-    // Unzoom back to normal
     await tester.tap(exitMapZoomBtn.first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.byTooltip('Phóng to đồng hồ tốc độ'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('DashboardScreen displays real firmwareVersion, SUPER (S) / TURTLE (T) modes, dynamic pack topology, and bitmask errors', (tester) async {
+    tester.view.physicalSize = const Size(390 * 2.0, 900 * 2.0);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(() => tester.view.resetPhysicalSize());
+
+    final superTelemetry = BikeLogMsg()
+      ..state = BikeState.super_
+      ..speed = 42.0
+      ..voltage = 75.2
+      ..percent = 80
+      ..error = 0x08; // Bit 3: Throttle/input high-voltage fault
+
+    final controller = _DashTestBleController(
+      BleState(
+        phase: BlePhase.connected,
+        bikeName: 'Dat Bike Quantum S1',
+        bikeModel: BikeModel.qtS1,
+        firmwareVersion: '1.15.0',
+        lastTelemetry: superTelemetry,
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [bleProvider.overrideWith(() => controller)],
+        child: const MaterialApp(home: DashboardScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // Chế độ SUPER (S), không phải SPORT (S)
+    expect(find.text('SUPER (S)'), findsOneWidget);
+    expect(find.text('SPORT (S)'), findsNothing);
+
+    // Chuyển sang tab Sức khỏe & Mã lỗi để kiểm tra decodeBikeErrorMask + pack topology + real firmwareVersion
+    await tester.tap(find.text('SỨC KHỎE & MÃ LỖI'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('ERR-008'), findsOneWidget);
+    expect(find.textContaining('24-Cell'), findsNothing);
+    expect(find.textContaining('23S6P LFP'), findsWidgets);
+
+    // Cuộn xuống kiểm tra firmware version thật (1.15.0, không hardcode 1.14.0)
+    final fwFinder = find.text('1.15.0');
+    await tester.scrollUntilVisible(fwFinder, 300, scrollable: find.byType(Scrollable).first);
+    expect(fwFinder, findsOneWidget);
+    expect(find.text('1.14.0'), findsNothing);
+  });
+
+  testWidgets('DashboardScreen displays TURTLE (T) mode (not Eco)', (tester) async {
+    final turtleTelemetry = BikeLogMsg()
+      ..state = BikeState.turtle
+      ..speed = 15.0
+      ..voltage = 66.0
+      ..percent = 8;
+
+    final controller = _DashTestBleController(
+      BleState(
+        phase: BlePhase.connected,
+        bikeName: 'Dat Bike Weaver 200',
+        bikeModel: BikeModel.w200,
+        firmwareVersion: '1.15.0',
+        lastTelemetry: turtleTelemetry,
+      ),
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [bleProvider.overrideWith(() => controller)],
+        child: const MaterialApp(home: DashboardScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    expect(find.text('TURTLE (T)'), findsOneWidget);
+    expect(find.textContaining('ECO'), findsNothing);
+    expect(find.text('BẢO VỆ (T)'), findsNothing);
   });
 }

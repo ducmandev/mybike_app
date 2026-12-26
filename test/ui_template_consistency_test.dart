@@ -236,7 +236,13 @@ void main() {
       expect(find.text('Nhà xe của tôi (1 xe)'), findsOneWidget);
       expect(find.text('Cài đặt xe'), findsOneWidget);
       expect(find.text('Bác sĩ pin & BMS'), findsOneWidget);
+      expect(find.text('Pack 23S6P LFP (23S)'), findsOneWidget);
       expect(find.text('Sổ bảo dưỡng theo ODO'), findsOneWidget);
+      // Removed broken OTA & Firmware Lab tiles and hardcoded 24-Cell copy
+      expect(find.text('Cập nhật phần mềm (OTA)'), findsNothing);
+      expect(find.text('Phòng thí nghiệm Lab (Kỹ thuật)'), findsNothing);
+      expect(find.textContaining('24-Cell'), findsNothing);
+      expect(find.textContaining('24 Cell'), findsNothing);
 
       await tester.ensureVisible(find.text('Thông tin ứng dụng'));
       await tester.tap(find.text('Thông tin ứng dụng'));
@@ -247,7 +253,7 @@ void main() {
       expect(find.text('v2.6.50'), findsOneWidget);
     });
 
-    testWidgets('ChargingScreen renders telemetry and charging details without overflow at 360x780', (tester) async {
+    testWidgets('ChargingScreen renders telemetry and Era charging details without overflow at 360x780', (tester) async {
       _setPhoneViewport(tester);
 
       final telemetry = BikeLogMsg()
@@ -265,6 +271,7 @@ void main() {
               () => _TemplateTestBleController(
                 BleState(
                   phase: BlePhase.connected,
+                  bikeModel: BikeModel.eraE1,
                   chargingProfile: 1,
                   lastTelemetry: telemetry,
                 ),
@@ -292,7 +299,7 @@ void main() {
       expect(find.text('Current / Power'), findsOneWidget);
       expect(find.text('Nhiệt độ BMS / Pin'), findsOneWidget);
       expect(find.text('Cấu Hình Profile Sạc (Era 8a2b0d10)'), findsOneWidget);
-      expect(find.text('Bác Sĩ Pin & Chẩn Đoán 24 Cell'), findsOneWidget);
+      expect(find.text('Bác Sĩ Pin & Chẩn Đoán 23S (23S4P LFP)'), findsOneWidget);
     });
 
     testWidgets('VehicleManagementScreen renders garage cards and KineticBottomSheet without overflow at 360x780', (tester) async {

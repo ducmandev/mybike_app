@@ -1,9 +1,5 @@
 // BLE logger — ghi toàn bộ giao tiếp app↔xe ra file JSONL theo session.
-//
-// Mục đích: trích xuất dữ liệu kết nối thật (bảng GATT, notification, giá trị
-// characteristic) để hoàn thiện bản đồ UUID và đối chiếu giao thức — xem
-// docs/uuid_map.md. Mỗi dòng: {"ts": ISO8601, "type": "...", ...payload}.
-// File lưu ở <documents>/ble_logs/session_YYYYMMDD_HHMMSS.jsonl.
+// Tự động che (redact) mọi trường nhạy cảm: password, PIN, pairing token, session key (sk).
 
 import 'dart:async';
 import 'dart:convert';
@@ -12,11 +8,42 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 /// Bump mỗi lần build release — để đối chiếu log với code chính xác.
-const appBuild = '20261102a';
+const appBuild = '20261226a';
 
 class BleLogger {
   BleLogger._();
   static final BleLogger instance = BleLogger._();
+
+  static const String redactedValue = '[REDACTED]';
+
+  static const Set<String> _exactSensitiveKeys = {
+    'sk',
+    'pin',
+    'pw',
+    'pwd',
+    'key',
+    'key8',
+    'ikm',
+    'prk',
+    'token',
+    'secret',
+    'passcode',
+    'versionuuid',
+    'version_uuid',
+  };
+
+  static const List<String> _sensitiveKeySubstrings = [
+    'password',
+    'passwd',
+    'pairing_token',
+    'pairingtoken',
+    'session_key',
+    'sessionkey',
+    'candidate_pw',
+    'new_password',
+    'auth_secret',
+    'auth_key',
+  ];
 
   IOSink? _sink;
   File? _file;
@@ -27,6 +54,43 @@ class BleLogger {
   bool get active => _sink != null;
   File? get file => _file;
   int get eventCount => _eventCount;
+
+  /// Kiểm tra xem tên trường có chứa thông tin nhạy cảm cần che giấu hay không.
+  static bool isSensitiveKey(String key) {
+    final lower = key.trim().toLowerCase();
+    if (_exactSensitiveKeys.contains(lower)) return true;
+    for (final sub in _sensitiveKeySubstrings) {
+      if (lower.contains(sub)) return true;
+    }
+    return false;
+  }
+
+  /// Che toàn bộ giá trị của các trường nhạy cảm (đệ quy trên Map & List).
+  static Map<String, Object?> redactMap(Map<String, Object?> data) {
+    final out = <String, Object?>{};
+    for (final entry in data.entries) {
+      if (isSensitiveKey(entry.key)) {
+        out[entry.key] = entry.value == null ? null : redactedValue;
+      } else {
+        out[entry.key] = _redactValue(entry.value);
+      }
+    }
+    return out;
+  }
+
+  static Object? _redactValue(Object? value) {
+    if (value is Map) {
+      final typed = <String, Object?>{};
+      for (final e in value.entries) {
+        typed[e.key.toString()] = e.value;
+      }
+      return redactMap(typed);
+    }
+    if (value is List) {
+      return value.map(_redactValue).toList(growable: false);
+    }
+    return value;
+  }
 
   void _safeFlush() {
     final sink = _sink;
@@ -84,8 +148,6 @@ class BleLogger {
   }
 
   /// Ghi lỗi app (crash / exception chưa được bắt) ra app_errors.jsonl.
-  /// Hoạt động LUÔN, không phụ thuộc session BLE — để truy vết lỗi xảy ra
-  /// trước/khi connect. Không bao giờ throw.
   static Future<void> logAppError(String kind, Object error,
       [StackTrace? stackTrace]) async {
     try {
@@ -106,21 +168,19 @@ class BleLogger {
           await sink.close();
         } catch (_) {}
       }());
-    } catch (_) {
-      // path_provider chưa sẵn sàng (quá sớm lúc khởi động) — bỏ qua.
-    }
+    } catch (_) {}
   }
 
-  /// Ghi 1 event — không bao giờ throw (log không được làm rớt BLE).
-  /// Flush ngay sau mỗi dòng: app bị kill đột ngột không mất dữ liệu.
+  /// Ghi 1 event (đã tự động redact dữ liệu nhạy cảm) — không bao giờ throw.
   void event(String type, [Map<String, Object?> data = const {}]) {
     final sink = _sink;
     if (sink == null) return;
     try {
+      final sanitized = data.isEmpty ? const <String, Object?>{} : redactMap(data);
       final line = jsonEncode({
         'ts': DateTime.now().toIso8601String(),
         'type': type,
-        ...data,
+        ...sanitized,
       });
       _eventCount++;
       if (_isFlushing) {
@@ -130,7 +190,6 @@ class BleLogger {
         _safeFlush();
       }
     } catch (_) {
-      // Encode lỗi cũng phải để lại dấu vết — không được im lặng mất event
       try {
         final errLine = jsonEncode({
           'ts': DateTime.now().toIso8601String(),
@@ -165,9 +224,6 @@ class BleLogger {
   }
 
   static Future<Directory> _logDir() async {
-    // Ưu tiên bộ nhớ ngoài app-specific trên Android: /storage/emulated/0/Android/data/
-    // vn.datbike.datbike_app/files/ble_logs — xem được bằng file manager/USB.
-    // Lưu ý: Trên iOS, getExternalStorageDirectory() ném UnsupportedError!
     Directory? ext;
     if (Platform.isAndroid) {
       try {

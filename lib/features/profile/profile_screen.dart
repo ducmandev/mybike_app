@@ -4,11 +4,11 @@
 // - Avatar tròn đen chữ J (hoặc D).
 // - Lời chào lớn Hello, Dat Bike User (font rộng), ID DB-QUANTUM-0187, nút Edit Profile ->.
 // - Danh sách cài đặt thiết thực cho xe máy điện trên nền trắng:
-//     1. Cài đặt xe & Chế độ lái (Regen Braking, Giới hạn tốc độ)
-//     2. Bác Sĩ Pin & Chẩn đoán 24-Cell BMS
-//     3. Cập nhật phần mềm xe qua mạng (OTA Firmware)
-//     4. Thông tin ứng dụng (About)
-//     5. Đăng xuất (Log Out)
+//     1. Nhà xe của tôi & Ghép đôi xe mới
+//     2. Cài đặt xe
+//     3. Bác Sĩ Pin & Chẩn đoán BMS theo cấu hình pack thực tế (20S NMC / 23S LFP)
+//     4. Sổ bảo dưỡng theo ODO & Bản đồ offline
+//     5. Thông tin ứng dụng (About) & Quản lý kết nối
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,13 +17,11 @@ import '../../core/ble/ble_controller.dart';
 import '../../ui/app_theme.dart';
 import '../../ui/widgets.dart';
 import '../battery/battery_diagnostics_screen.dart';
-import '../ota/ota_screen.dart';
 import '../scan/scan_screen.dart';
 import '../settings/vehicle_settings_screen.dart';
 import '../settings/vehicle_management_screen.dart';
 import '../settings/maintenance_log_screen.dart';
 import '../logs/logs_screen.dart';
-import '../firmware_lab/firmware_lab_screen.dart';
 import '../dashboard/widgets/offline_map_sheet.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -56,7 +54,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         SnackBar(
           content: Text(
             _showDevMenu
-                ? '🔓 Đã mở khóa Menu Kỹ thuật viên (Nhật ký BLE & Phòng Lab)'
+                ? '🔓 Đã mở khóa Menu Kỹ thuật viên (Nhật ký Bluetooth)'
                 : '🔒 Đã ẩn Menu Kỹ thuật viên',
             style: AppTypography.labelLg(color: AppColors.onPrimary),
           ),
@@ -307,11 +305,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                     const PanelDivider(),
 
-                    // 2. Bác Sĩ Pin & Chẩn đoán 24-Cell BMS
+                    // 2. Bác Sĩ Pin & Chẩn đoán BMS (động theo cấu hình 20S NMC / 23S LFP)
                     PanelActionRow(
                       icon: Icons.medical_services_outlined,
                       iconColor: AppColors.mint,
                       title: 'Bác sĩ pin & BMS',
+                      subtitle:
+                          'Pack ${profile.bikeModel.packTopologyLabel} (${profile.bikeModel.seriesCells}S)',
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(builder: (_) => const BatteryDiagnosticsScreen()),
@@ -335,21 +335,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                     const PanelDivider(),
 
-                    // 3. Cập nhật phần mềm xe qua mạng (OTA)
-                    PanelActionRow(
-                      icon: Icons.system_update_rounded,
-                      iconColor: AppColors.primary,
-                      title: 'Cập nhật phần mềm (OTA)',
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(builder: (_) => const OtaScreen()),
-                        );
-                      },
-                    ),
-
-                    const PanelDivider(),
-
-                    // 3.1 Bản đồ Offline & Xóa bộ nhớ đệm
+                    // 3. Bản đồ Offline & Xóa bộ nhớ đệm
                     PanelActionRow(
                       icon: Icons.map_outlined,
                       iconColor: AppColors.textPrimary,
@@ -369,18 +355,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         onTap: () {
                           Navigator.of(context).push(
                             MaterialPageRoute(builder: (_) => const LogsScreen()),
-                          );
-                        },
-                      ),
-                      const PanelDivider(),
-                      // 5. Phòng Kiểm Nghiệm Firmware Lab (Ẩn mặc định)
-                      PanelActionRow(
-                        icon: Icons.science_rounded,
-                        iconColor: AppColors.accent,
-                        title: 'Phòng thí nghiệm Lab (Kỹ thuật)',
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(builder: (_) => const FirmwareLabScreen()),
                           );
                         },
                       ),
