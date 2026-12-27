@@ -1,0 +1,117 @@
+workflows:
+  ios-unsigned-ipa:
+    name: MyBike iOS Unsigned IPA (SideStore / Sideloadly)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: 'v*'
+          include: true
+    scripts:
+      - name: Extract app version & get Flutter dependencies
+        script: |
+          set -e
+          APP_VERSION=$(grep '^version:' pubspec.yaml | sed 's/version://' | cut -d'+' -f1 | tr -d ' \r\n')
+          echo "APP_VERSION=$APP_VERSION" >> "$CM_ENV"
+          echo "Detected MyBike version: $APP_VERSION"
+          flutter --version
+          flutter pub get
+
+      - name: Setup Rust & build libdatbike_nav.a (iOS arm64)
+        script: |
+          set -e
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v cargo >/dev/null 2>&1; then
+            echo "Installing Rust toolchain..."
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup target add aarch64-apple-ios
+          cd rust/datbike-nav-rs
+          cargo build --target aarch64-apple-ios --release
+          cd ../..
+          mkdir -p ios/Frameworks
+          cp rust/datbike-nav-rs/target/aarch64-apple-ios/release/libdatbike_nav.a ios/Frameworks/
+          if ! grep -q "libdatbike_nav.a" ios/Flutter/Release.xcconfig; then
+            printf '\nOTHER_LDFLAGS = $(inherited) -force_load $(PROJECT_DIR)/Frameworks/libdatbike_nav.a\n' >> ios/Flutter/Release.xcconfig
+          fi
+          cat ios/Flutter/Release.xcconfig
+
+      - name: Build unsigned iOS app & package IPA
+        script: |
+          set -e
+          flutter build ios --release --no-codesign
+          mkdir -p build/ios/ipa Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/
+          zip -r -q "build/ios/ipa/MyBike_v${APP_VERSION}.ipa" Payload
+          rm -rf Payload
+          ls -lh "build/ios/ipa/MyBike_v${APP_VERSION}.ipa"
+
+      - name: Optional — Attach IPA to GitHub Release & update SideStore source
+        script: |
+          set -e
+          if [ -z "${GH_RELEASE_TOKEN:-}" ]; then
+            echo "GH_RELEASE_TOKEN not set — skipping GitHub Release upload (IPA is available in Codemagic Artifacts)."
+            exit 0
+          fi
+          python3 - <<'PY'
+          import json, os, urllib.error, urllib.request
+
+          token = os.environ["GH_RELEASE_TOKEN"].strip()
+          ver = os.environ["APP_VERSION"].strip()
+          tag = f"v{ver}"
+          ipa_path = f"build/ios/ipa/MyBike_v{ver}.ipa"
+          asset_name = os.path.basename(ipa_path)
+          base = "https://api.github.com/repos/ducmandev/mybike_app"
+
+          def api(url, method="GET", data=None, ctype="application/json"):
+              headers = {
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "mybike-codemagic-publisher",
+              }
+              if data is not None:
+                  headers["Content-Type"] = ctype
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=240) as resp:
+                  raw = resp.read()
+                  return json.loads(raw.decode("utf-8")) if raw else {}
+
+          try:
+              rel = api(f"{base}/releases/tags/{tag}")
+          except urllib.error.HTTPError as e:
+              if e.code == 404:
+                  print(f"Release {tag} not found yet — skipping upload.")
+                  raise SystemExit(0)
+              raise
+
+          for asset in rel.get("assets", []):
+              if asset.get("name") == asset_name:
+                  api(f"{base}/releases/assets/{asset['id']}", method="DELETE")
+
+          upload_url = rel["upload_url"].split("{")[0] + f"?name={asset_name}"
+          with open(ipa_path, "rb") as f:
+              uploaded = api(upload_url, method="POST", data=f.read(), ctype="application/octet-stream")
+          print(f"Uploaded {uploaded['name']} ({uploaded['size']} bytes) -> {uploaded['browser_download_url']}")
+          PY
+
+          GITHUB_TOKEN="$GH_RELEASE_TOKEN" python3 tools/update_sidestore_source.py
+          if ! git diff --quiet sidestore_source.json; then
+            git config user.name "codemagic-bot"
+            git config user.email "bot@codemagic.io"
+            git fetch "https://x-access-token:${GH_RELEASE_TOKEN}@github.com/ducmandev/mybike_app.git" main
+            git checkout -B main FETCH_HEAD
+            GITHUB_TOKEN="$GH_RELEASE_TOKEN" python3 tools/update_sidestore_source.py
+            git add sidestore_source.json
+            git commit -m "chore(ios): update SideStore source for v${APP_VERSION} [skip ci]"
+            git push "https://x-access-token:${GH_RELEASE_TOKEN}@github.com/ducmandev/mybike_app.git" main
+          fi
+    artifacts:
+      - build/ios/ipa/*.ipa
