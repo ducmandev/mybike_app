@@ -1,0 +1,277 @@
+{
+  "name": "My Bike Official Source",
+  "identifier": "vn.mybike.sidestore.source",
+  "subtitle": "Nguồn cập nhật 1 chạm cho ứng dụng My Bike (Dat Bike BLE)",
+  "description": "Nguồn SideStore / AltStore chính thức tự động đồng bộ từ GitHub Releases của ducmandev/mybike_app. Thêm nguồn này vào SideStore để cập nhật bản mới chỉ với 1 chạm.",
+  "iconURL": "https://raw.githubusercontent.com/ducmandev/mybike_app/main/assets/icon/icon.png",
+  "website": "https://github.com/ducmandev/mybike_app",
+  "sourceURL": "https://raw.githubusercontent.com/ducmandev/mybike_app/main/sidestore_source.json",
+  "tintColor": "#00A86B",
+  "featuredApps": [
+    "vn.mybike.mybikeApp"
+  ],
+  "apps": [
+    {
+      "name": "My Bike",
+      "bundleIdentifier": "vn.mybike.mybikeApp",
+      "developerName": "ducmandev",
+      "subtitle": "Điều khiển, định vị & cập nhật OTA cho xe điện Dat Bike",
+      "localizedDescription": "Ứng dụng điều khiển và theo dõi xe máy điện Dat Bike qua Bluetooth (BLE): đồng hồ telemetry thời gian thực, tự động khóa/mở theo khoảng cách, ghi hành trình GPS, bản đồ dẫn đường ngoại tuyến và nâng cấp firmware Fast OTA qua BLE.",
+      "iconURL": "https://raw.githubusercontent.com/ducmandev/mybike_app/main/assets/icon/icon.png",
+      "tintColor": "#00A86B",
+      "category": "utilities",
+      "version": "2.6.50",
+      "versionDate": "2026-11-19T10:08:26Z",
+      "versionDescription": "Phiên bản v2.6.50 (Build 94)\n\nSửa lỗi & Cải tiến trọng tâm\n- Đặt lại tên & phân cấp rõ 2 cấp cho tính năng Lại gần xe:\n  - Cấp 1 — Mở khóa xe khi lại gần (walkUpUnlock): Chỉ tự động mở khóa bánh an toàn khi điện thoại vào vùng gần.\n  - Cấp 2 (mục cam) — Tự bật nguồn xe khi lại gần (walkUpAutoPowerOn): Tự bật sáng taplo & khởi động điện xe sau khi mở khóa (không tắt xe nếu đã mở).\n- Bổ sung tùy chọn đỏ — Giữ xe không tự động tắt (walkUpKeepAwake):\n  - Tắt giới hạn chờ 90 giây khi ở gần (kWalkUpIdleTimeout).\n  - Khi ở gần vùng sóng (rssi >= effectiveWalkUpRssiThreshold), dù xe bị tắt tay hay tự tắt do chân chống (IDLING_TURN_OFF → BikeState.off), hệ thống đợi ECU ổn định 2 giây rồi tự bật nguồn lại với backoff chống spam (4s → 8s → 15s).\n  - Vẫn giữ nguyên khóa an toàn nếu người dùng chủ động bấm Khóa xe (lockBike), khi xe đang cắm sạc, hoặc khi người dùng rời xa (autoLockWalkAway).",
+      "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.50/MyBike_v2.6.50.ipa",
+      "size": 38759820,
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSBluetoothAlwaysUsageDescription": "Ứng dụng cần quyền truy cập Bluetooth để kết nối, hiển thị thông số và điều khiển khóa/mở xe điện My Bike.",
+          "NSLocationWhenInUseUsageDescription": "Ứng dụng cần quyền vị trí để định vị người dùng trên bản đồ, tính toán quãng đường và tìm trạm sạc gần nhất cho My Bike.",
+          "NSLocationAlwaysAndWhenInUseUsageDescription": "Ứng dụng cần quyền vị trí liên tục để tự động ghi lại lộ trình di chuyển của chuyến đi ngay cả khi ứng dụng chạy ngầm hoặc khóa màn hình."
+        }
+      },
+      "versions": [
+        {
+          "version": "2.6.50",
+          "buildVersion": "94",
+          "date": "2026-11-19T10:08:26Z",
+          "localizedDescription": "Phiên bản v2.6.50 (Build 94)\n\nSửa lỗi & Cải tiến trọng tâm\n- Đặt lại tên & phân cấp rõ 2 cấp cho tính năng Lại gần xe:\n  - Cấp 1 — Mở khóa xe khi lại gần (walkUpUnlock): Chỉ tự động mở khóa bánh an toàn khi điện thoại vào vùng gần.\n  - Cấp 2 (mục cam) — Tự bật nguồn xe khi lại gần (walkUpAutoPowerOn): Tự bật sáng taplo & khởi động điện xe sau khi mở khóa (không tắt xe nếu đã mở).\n- Bổ sung tùy chọn đỏ — Giữ xe không tự động tắt (walkUpKeepAwake):\n  - Tắt giới hạn chờ 90 giây khi ở gần (kWalkUpIdleTimeout).\n  - Khi ở gần vùng sóng (rssi >= effectiveWalkUpRssiThreshold), dù xe bị tắt tay hay tự tắt do chân chống (IDLING_TURN_OFF → BikeState.off), hệ thống đợi ECU ổn định 2 giây rồi tự bật nguồn lại với backoff chống spam (4s → 8s → 15s).\n  - Vẫn giữ nguyên khóa an toàn nếu người dùng chủ động bấm Khóa xe (lockBike), khi xe đang cắm sạc, hoặc khi người dùng rời xa (autoLockWalkAway).",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.50/MyBike_v2.6.50.ipa",
+          "size": 38759820,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.49",
+          "buildVersion": "93",
+          "date": "2026-11-18T12:08:58Z",
+          "localizedDescription": "Phiên bản v2.6.49 (Build 93)\n\nSửa lỗi & Cải tiến trọng tâm\n- Không ngắt hay reset hành trình khi dừng đèn đỏ: Giữ nguyên phiên hành trình đang chạy qua isInActiveRideGear (isEcuDriveMode && !parking) kể cả khi tốc độ bằng 0 trong thời gian dài. Cửa sổ chờ kết nối lại BLE khi đang ở chế độ chạy xe được nới lên 10 phút (kBleReconnectGraceRideMode), tách biệt với chế độ đã về P (90 giây).\n- Tự động chốt hành trình khi tắt xe chuẩn xác: Xác nhận chuyển sang BikeState.off / BikeState.lock trong 5 giây (kBikeOffConfirmDuration, lọc gói cắt cụt MTU) trước khi đóng băng và lưu hành trình; không kích hoạt walk_up_idle_timeout_90s khi đang có hành trình chạy hoạt động.\n- Phục hồi bộ đệm ODO + GPS an toàn qua ngắt/mất kết nối: Gắn cặp active_trip_session_state_v1 cùng tọa độ GPS, dọn cache mồ côi khi khởi động/tự kết nối lại (_prepareRecoveredTripCache), áp dụng bước lọc vị trí 4.0m khi chạy chậm (<= 6 km/h), và không giữ ấm _lastValidFixAt khi xe tắt hoặc đỗ.\n- Siết chuẩn kiểm tra nắn đường OSRM GPS: Kiểm tra tỷ lệ 0.65x..1.40x (>= 50m) và apiDistanceSum <= geoMeters * 1.35 để loại bỏ các đoạn đường nắn bất thường.",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.49/MyBike_v2.6.49.ipa",
+          "size": 38755897,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.48",
+          "buildVersion": "92",
+          "date": "2026-11-18T10:59:43Z",
+          "localizedDescription": "Phiên bản v2.6.48 (Build 92)\n\nSửa lỗi & Cải tiến trọng tâm\n- Tự động kết thúc hành trình khi xe tắt nguồn từ ECU: Khi tắt xe trực tiếp trên xe (nút nguồn, thẻ NFC, hoặc IDLING_TURN_OFF) sang BikeState.off / BikeState.lock, hệ thống tự động đóng băng thời lượng ngay tại mốc tắt và lưu hành trình sau 3 giây xác nhận (chống treo hành trình kể cả khi BLE chưa ngắt; bỏ qua gói cắt cụt MTU=23).\n- Xử lý rớt BLE tạm thời với cửa sổ Grace: Phân biệt ngắt chủ động/xe đã tắt với rớt sóng BLE đột ngột khi xe vẫn bật (45s khi đang chạy, 20s khi đang dừng) — nối tiếp liền mạch nếu tự kết nối lại thành công cùng ODO và trạng thái bật, hoặc chốt gọn tại mốc cuối trước khi rớt.\n- Đồng bộ bộ đệm phục hồi ODO + GPS (ActiveTripRecoverySnapshot): Ghép cặp metadata ODO với tọa độ GPS; tự động xóa mọi cache GPS mồ côi không có ODO gốc để chặn triệt để lỗi cộng dồn GPS cũ (ví dụ 12.8 km + 4.2 km = 17 km) vào chuyến mới.\n- Siết chuẩn đo & nắn đường GPS: Giảm ngưỡng sanity OSRM từ 2.2x xuống 1.40x (>= 50m) để từ chối đường vòng ô tô thổi phồng km; sửa giữ ấm _lastValidFixAt để không làm mất dấu tách chặng mất sóng GPS khi xe tắt/hạ chân chống.",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.48/MyBike_v2.6.48.ipa",
+          "size": 38759996,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.47",
+          "buildVersion": "91",
+          "date": "2026-11-18T09:03:41Z",
+          "localizedDescription": "Phiên bản v2.6.47 (Build 91)\n\nSửa lỗi & Cải tiến chính\n- Ghi nhận hành trình theo ECU (> 4 km/h): Chỉ tự động bắt đầu ghi nhận chuyến đi khi xe ở chế độ chạy tiến (không ở Parking) và tốc độ ECU trả về > 4.0 km/h — loại bỏ tình trạng ghi nhầm hành trình khi chỉ đi ngang xe hoặc vừa kết nối BLE.\n- Bổ sung KM theo GPS thực tế & nắn đường: Hiển thị song song chỉ số KM từ ODO xe và KM theo GPS; tự động loại trừ các đoạn nhảy cóc do mất sóng GPS (> 15s & > 45m, giữ nguyên dừng đèn đỏ <= 45m) và hỗ trợ nắn tuyến theo đường thực tế.\n- Tối ưu giao diện bản đồ Dashboard & Fullscreen (CockpitLiveMap):\n  - Sửa bố cục để không che khuất chỉ số tốc độ XE: / GPS: trên Dashboard.\n  - Vẽ mới icon vector sắc nét cho chế độ la bàn 3 trạng thái (BẮC / XE / TỔNG) và nút Follow Xe.\n  - Loại bỏ nút chọn giao diện bản đồ bị trùng lặp ở chế độ Fullscreen.\n  - Hỗ trợ vuốt ngang ô tốc độ XE & GPS sang 2 thanh cạnh trái/phải để thu gọn và vuốt lại để hiển thị.",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.47/MyBike_v2.6.47.ipa",
+          "size": 38750054,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.46",
+          "buildVersion": "90",
+          "date": "2026-11-18T05:30:23Z",
+          "localizedDescription": "Điểm mới trong phiên bản v2.6.46 (Build 90)\n\n📡 Sửa lỗi đo khoảng cách RSSI / Radar & Tự mở khóa khi đến gần trên iOS\n- Cải thiện cơ chế theo dõi RSSI liên tục (proximity_rssi_tracker.dart, \rssi_distance_helper.dart), xử lý cập nhật tức thời trong \ble_controller.dart, \find_my_bike_screen.dart và precision_radar_gauge.dart.\n\n🧱 Chuẩn hóa kiến trúc OOP & đồng bộ UI template Kinetic Stitch EV\n- Chuẩn hóa các lớp dùng chung (\u0007pp_formatters.dart, json_prefs_store.dart, \ble_command_queue.dart), các service lưu trữ & xuất hành trình (maintenance_storage_service.dart, parking_storage_service.dart, \u000behicle_storage_service.dart, \trip_storage_service.dart, \trip_export_service.dart).\n- Đồng bộ màu sắc/component Kinetic Stitch EV qua ui/widgets.dart và ui/app_theme.dart trên các màn hình chính.\n- Bao gồm đầy đủ các tính năng từ v2.6.44–v2.6.45 (bản đồ tương phản cao, xuất hành trình & thống kê, nhật ký bảo dưỡng theo ODO, night cockpit, ngưỡng ghi chuyến đi theo ODO và tinh gọn UI).",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.46/MyBike_v2.6.46.ipa",
+          "size": 38718328,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.41",
+          "buildVersion": "85",
+          "date": "2026-11-13T04:11:47Z",
+          "localizedDescription": "Điểm mới trong phiên bản v2.6.41 (Build 85)\n\n🛠️ Sửa triệt để lỗi crash ngay khi mở app trên iOS (AppDelegate.swift)\n- Nguyên nhân: App sử dụng UISceneDelegate (FlutterSceneDelegate + FlutterImplicitEngineDelegate). Trong bản v2.6.39–v2.6.40, application(_:didFinishLaunchingWithOptions:) gọi self.registrar(forPlugin: \"com.datbike.mybike/ios_background\") lúc window chưa khởi tạo, rồi didInitializeImplicitFlutterEngine(_:) lại gọi pluginRegistry.registrar(forPlugin: \"com.datbike.mybike/ios_background\") lần thứ hai → trùng plugin key (Duplicate plugin key) khiến Flutter engine crash ngay khi bật app trên iOS.\n- Cách khắc phục:\n  - Loại bỏ việc truy cập window và gọi self.registrar(forPlugin:) khỏi application(_:didFinishLaunchingWithOptions:).\n  - Đăng ký kênh nền com.datbike.mybike/ios_background trực tiếp qua engineBridge.applicationRegistrar.messenger() bên trong didInitializeImplicitFlutterEngine(_:) theo đúng chuẩn vòng đời UIScene mới nhất của Flutter.\n  - Theo dõi UIApplication.didEnterBackgroundNotification để duy trì UIBackgroundTask và CLLocationManager chạy nền ổn định khi dùng SceneDelegate.\n- Bao gồm đầy đủ các bản sửa lỗi từ v2.6.40 (chống lưu trùng lịch sử chuyến đi G...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.41/MyBike_v2.6.41.ipa",
+          "size": 38532980,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.40",
+          "buildVersion": "84",
+          "date": "2026-11-13T03:11:31Z",
+          "localizedDescription": "Điểm mới trong phiên bản v2.6.40 (Build 84)\n\n🧭 Sửa triệt để lỗi lưu trùng (Duplicate) lịch sử chuyến đi GPS\n1. Khóa vòng đời lưu chuyến & dọn bộ nhớ tức thì (ble_controller.dart):\n   - Bổ sung khóa chống tái nhập _archiveBusy trong _archiveCurrentTripIfMeaningful() để các sự kiện kết thúc gần như đồng thời (turnOffBike(), disconnect(), _watchConnection disconnected, resetTrip()) không bao giờ lưu trùng cùng một chuyến đi.\n   - Gọi TripGpsTracker.instance.clear() và đặt lại _tripStartTime = null cùng các bộ đếm chuyến đi ngay sau khi snapshot trước khi await saveTrip(...).\n   - Khởi tạo _tripStartTime có điều kiện (chỉ khi xe bật, đang di chuyển > 0.5 km/h hoặc có lộ trình GPS khôi phục) và loại bỏ lời gọi khôi phục cache trùng lặp trong tryRestoreLastBike().\n2. Bảo vệ thế hệ phiên (_sessionEpoch) & khóa khôi phục cache (trip_gps_tracker.dart):\n   - Thêm _sessionEpoch, _hasRestoredFromCache, _restoreFuture để chống ghi đè lại điểm GPS cũ sau khi clear()/clearSavedCache() vừa chạy xong, đồng thời ngăn việc nạp trùng cache GPS khi khôi phục.\n3. Tuần tự hóa lưu trữ & bộ lọc khử trùng thông minh (trip_storage_service.dart):\n   - Bọc toàn bộ tác vụ đọc-sửa-ghi (loadAllTrips, saveTrip,...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.40/MyBike_v2.6.40.ipa",
+          "size": 38532621,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.39",
+          "buildVersion": "83",
+          "date": "2026-11-13T02:18:57Z",
+          "localizedDescription": "Điểm mới trong phiên bản v2.6.39 (Build 83)\n\n📱 1. Giữ app chạy nền iOS & Xin đủ quyền hệ thống (Location Always, Bluetooth, Notification)\n- Xin đầy đủ quyền chạy nền trên iOS ([ble_permissions.dart](lib/core/ble/ble_permissions.dart)): Khởi tạo CBCentralManager an toàn để xin quyền Bluetooth gốc, sau đó xin Location WhenInUse và tự động đề nghị nâng cấp lên Vị trí \"Luôn luôn\" (Location Always) + Thông báo (Notification).\n- iOS Native Background Keep-Alive (AppDelegate.swift + ForegroundService): Thiết lập FlutterMethodChannel(\"com.datbike.mybike/ios_background\") kết hợp CLLocationManager chạy nền (allowsBackgroundLocationUpdates = true, pausesLocationUpdatesAutomatically = false) và UIBackgroundTask giữ CPU cho Dart VM không bị iOS đóng băng khi tắt màn hình hoặc cất điện thoại trong túi quần.\n\n🔓 2. Kết nối ngầm CoreBluetooth phần cứng & Mở xe Walk-Up tức thì trên iOS\n- Canh sóng BLE ngầm 24/7 (ble_controller.dart): Sử dụng kết nối phần cứng dài hạn CoreBluetooth (timeout: 25s, tra cứu systemDevices), rút ngắn chu kỳ kết nối lại xuống 2 giây khi ở nền để chip Bluetooth của iPhone bắt dính xe ngay khi bạn bước lại gần.\n- Fast Walk-Up Check ở giây thứ 0: Ngay khoảnh khắc vừa bắt t...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.39/MyBike_v2.6.39.ipa",
+          "size": 38528423,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.38",
+          "buildVersion": "82",
+          "date": "2026-11-10T03:07:38Z",
+          "localizedDescription": "Điểm mới trong phiên bản v2.6.38 (Build 82)\n\n🏎️ 1. Bảng Báo Tốc Độ Kép (Tốc độ Xe ECU/BLE & Tốc độ GPS) trên Bản đồ Hành trình (CockpitLiveMap)\n- Loại bỏ hoàn toàn thanh tìm kiếm địa điểm & ghim điểm đích: Giao diện bản đồ nay tập trung 100% vào việc hiển thị trực quan vị trí xe đang di chuyển thực tế và vệt hành trình (Breadcrumbs theo dải màu tốc độ).\n- Bảng Báo Tốc Độ Kép (Dual Speedometer HUD):\n  - Chế độ thu nhỏ trên Dashboard: Hiển thị song song chip & thanh đáy báo TỐC ĐỘ XE (ECU/BLE) và TỐC ĐỘ GPS kèm đồ thị Sparkline tốc độ thời gian thực.\n  - Chế độ Toàn màn hình (FullScreenNavigationPage): Trang bị cụm đồng hồ kép kích thước lớn (TỐC ĐỘ XE & TỐC ĐỘ GPS), hiển thị Độ lệch tốc độ (km/h), biểu đồ Sparkline trực tiếp và hướng la bàn.\n\n🛡️ 2. Bao gồm toàn bộ nâng cấp từ v2.6.35 – v2.6.37\n- Tự động nhảy camera Bản đồ Vị trí Đỗ (FindMyBikeScreen) và Bản đồ Trực tiếp (CockpitLiveMap) về đúng tọa độ thực tế của xe.\n- Máy trạng thái An toàn & Khóa xe theo cự ly (Fast-Track Kalman, chốt 1 lần _walkUpConsumed, tự tắt/khóa sau 90s đứng gần 2–3m không vào số chạy, khóa nhanh khi lấy đồ rồi đi, bảo vệ dừng đèn đỏ).\n- Sửa kết nối BLE iOS (ATT_MTU = 23) và tích hợp Bản đồ Offline 869 T...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.38/MyBike_v2.6.38.ipa",
+          "size": 38585865,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.37",
+          "buildVersion": "81",
+          "date": "2026-11-09T10:48:10Z",
+          "localizedDescription": "Điểm mới trong phiên bản v2.6.37 (Build 81)\n\n📍 1. Tự động dời Bản đồ Vị trí Đỗ về đúng chỗ xe đang đỗ (FindMyBikeScreen)\n- Nhảy camera tức thì về vị trí xe đỗ (_moveMapToParkedBike): Ngay khi tải xong tọa độ xe đang đỗ (ParkingStorageService), khi bản đồ sẵn sàng (onMapReady), khi người dùng chuyển đổi giữa các xe đã lưu, hoặc khi chạm vào bản đồ, camera lập tức nhảy về đúng tọa độ thực tế nơi xe đang đỗ (mức Zoom 17.5) thay vì bị giữ ở tọa độ mặc định.\n- Lấy tọa độ GPS trực tiếp nếu xe chưa có bản ghi đỗ: Tự động đọc từ TripGpsTracker / Geolocator để hiển thị chính xác vị trí hiện tại của xe và người dùng, kèm nút định vị nhanh (Icons.my_location_rounded) ngay góc dưới bản đồ.\n\n🗺️ 2. Tự động dời Bản đồ Lái xe & Tìm đường về vị trí thực tế khi mở / chạm lần đầu (CockpitLiveMap)\n- Định vị tự động ngay khi mở bản đồ (_locateMe(moveCamera: true)): Khởi tạo tọa độ ban đầu trực tiếp từ TripGpsTracker (hoặc fallback về vị trí đỗ xe gần nhất ParkingStorageService nếu trong nhà chưa bắt được GPS) và tự động di chuyển camera bản đồ tới vị trí xe ngay khi vào màn hình.\n- Tự động canh giữa khi thao tác chạm lần đầu (onTap / onPositionChanged): Khi người dùng bấm vào bản đồ thu nhỏ hoặc chạ...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.37/MyBike_v2.6.37.ipa",
+          "size": 38652196,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.36",
+          "buildVersion": "80",
+          "date": "2026-11-09T09:51:42Z",
+          "localizedDescription": "Điểm mới trong phiên bản v2.6.36 (Build 80)\n\n🛡️ Nâng cấp Máy trạng thái An toàn & Khóa xe theo Cự ly (Proximity & Safety State Machine)\n1. Tiến sát xe mở tức thì (Fast-Track Kalman & Đọc RSSI ngay sau Handshake):\n   - Ngay khi bắt tay xác thực BLE hoàn tất, ứng dụng chủ động đọc RSSI tức thì (không đợi chu kỳ 1s tiếp theo).\n   - Khi người dùng đi bộ từ xa tiến nhanh sát vào xe (RSSI >= nearThreshold và độ vọt >= 8 dB), bộ lọc Kalman kích hoạt chế độ Fast-Track hội tụ ngay lập tức ở mức sóng gần, giúp vừa chạm sát xe là mở khóa & bật nguồn trong < 0.5 giây.\n2. Chốt 1 lần (One-Shot Walk-Up Latch) & Tự động tắt/khóa sau 90 giây chờ không di chuyển (Idle Standstill Timeout):\n   - Mỗi lượt tiến lại gần xe chỉ tự động mở khóa/bật nguồn đúng 1 lần duy nhất (_walkUpConsumed = true).\n   - Nếu chủ xe đứng gần xe (2–3m) và chủ động bấm Tắt/Khóa xe, xe tuyệt đối không tự bật lại trái ý muốn.\n   - Nếu xe được bật sẵn (tự động hoặc thụ động) nhưng người dùng đứng quanh xe 2–3m suốt 90 giây mà không vào số di chuyển (Drive/Super, speed == 0), hệ thống sẽ tự động tắt nguồn & khóa an toàn, đồng thời giữ chốt _walkUpConsumed = true để không tự bật lại cho tới khi người dùng đi xa rồi quay lại hoặ...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.36/MyBike_v2.6.36.ipa",
+          "size": 38648121,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.35",
+          "buildVersion": "79",
+          "date": "2026-11-09T03:43:26Z",
+          "localizedDescription": "Điểm mới trong phiên bản v2.6.35 (Build 79)\n\n1. Khắc phục triệt để lỗi kết nối & đăng ký xe trên iOS (BLE)\n- Hỗ trợ khung gói iOS ATT_MTU = 23: Hạ ngưỡng kiểm tra độ dài gói giải mã từ >= 41 xuống >= 18 byte kèm kiểm tra tính hợp lý vật lý (odo >= 0, speed trong khoảng 0..150) để iOS không đánh rớt phiên khi gói đọc ATT bị cắt ở 22 byte.\n- Đồng bộ nhịp đếm 1Hz của Firmware ESP32: Tăng thời gian chờ giữa 2 lần đọc counter từ 700ms lên 1100ms và ưu tiên xác nhận phiên sống ngay khi giải mã hợp lệ ở lần đọc thứ 2.\n- Loại bỏ xung đột quét trước kết nối trên iOS: Chỉ chạy quét mồi 2 giây trên Android; trên iOS kết nối trực tiếp qua CBPeripheral giúp tiết kiệm 3 giây chờ và tránh nghẽn CBCentralManager.\n- Khôi phục mật khẩu khi iOS đổi NSUUID & Giãn cách hàng đợi GATT: Tự động đối chiếu toàn bộ danh sách mật khẩu của các xe đã lưu trong VehicleStorageService để vượt qua bước xác thực c8eaf27b (Step 1.5), đồng thời giãn cách refreshFwSettings() (1500ms) và fetchVehicleDiagnostics() (4000ms) sau khi kết nối.\n\n2. Bản đồ Offline 100% (869 Tiles) & Động cơ Tìm đường Rust A*\n- Tích hợp sẵn dữ liệu bản đồ Offline (hcmc_tiles.zip - 869 tiles): Bao phủ toàn bộ TP.HCM (Zoom 10–15) và chi tiết m...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.35/MyBike_v2.6.35.ipa",
+          "size": 38644448,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.33",
+          "buildVersion": "77",
+          "date": "2026-11-06T04:01:20Z",
+          "localizedDescription": "My Bike v2.6.33 (Build 77) - 2026-11-06\n\nTối Ưu Hóa Walk-Up Unlock & Khắc Phục BLE CoreBluetooth trên iOS & Android:\n- Kích hoạt Active Scan nhắm đích trước khi kết nối (_connectWithCachePrime):\n  + Loại bỏ hoàn toàn điều kiện chặn iOS cũ, bật quét chủ động withRemoteIds và withServices: [Gatt.dashboardService] để radio iPhone thức dậy ở công suất cao.\n  + Bắt ngay gói quảng bá của Dat Bike khi đỗ xe trong < 200ms, triệt tiêu 100% lỗi FlutterBluePlusException | connect | fbp-code: 1 | Timed out after 10s (lỗi đỗ xe 48 phút không kết nối lại được).\n- Triệt tiêu độ trễ 5 giây của tính năng Tự động mở xe (Walk-up Unlock):\n  + Tăng tốc bộ lọc Kalman RSSI (processNoise: 0.05), tăng tần suất đọc RSSI lên 500ms khi xe khóa.\n  + Tháo gỡ rào cản 15 giây justConnected cho lệnh mở xe; phản ứng tức thì ngay từ nhịp sóng mạnh đầu tiên (_unlockNearCounter >= 1).\n- Chống nghẽn hàng đợi CoreBluetooth & Lệnh còi ưu tiên:\n  + Cơ chế thích ứng _dashboardFailStreak hạ timeout xuống 800ms khi xe vừa tắt nguồn.\n  + Ưu tiên tuyệt đối lệnh người dùng (Còi, Mở khóa, Bật nguồn) tạm dừng các tác vụ đọc nền định kỳ; giãn cách đọc Battery Log 207-byte khi xe đứng yên.\n\nDọn Dẹp Giao Diện Radar Tìm Xe:\n- Gỡ b...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.33/MyBike_v2.6.33.ipa",
+          "size": 17119133,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.26",
+          "buildVersion": "12",
+          "date": "2026-11-04T06:43:59Z",
+          "localizedDescription": "🚀 Cập nhật & Cải tiến trong bản phát hành v2.6.26:\n\n1. Hỗ trợ toàn diện 4 Thế hệ Phần cứng & 11 Model xe Dat Bike:\n   - Gen 1 (Weaver Series): Weaver 200 (W200), Weaver 200B (W200B), Weaver++ (W++) — trang bị hệ pin NMC 20S, tự động nhận diện và áp dụng cơ chế xác thực Legacy.\n   - Gen 2 (Quantum First-Gen): Quantum (QT) — 4 discrete CAN boards, LFP 23S6P, cơ chế hybrid auth.\n   - Gen 3 (Quantum S Series): QT_S1, QT_S2, QT_S2_3kw, QT_S3, QT_S3_3kw — ESP32-S3 All-in-One VCU, LFP 23S4P/6P, 3-phase Secure Auth (HKDF + AES-CTR).\n   - Gen 4 (Era Series): ERA_E1, ERA_E2 — ESP32-S3 VCU + PCU.\n   - Tự động nhận diện chính xác model xe qua BLE Advertised Name, Remote ID, VIN và Board Manifest.\n   - Hiển thị huy hiệu model xe gọn đẹp bên cạnh tên xe trên thanh tiêu đề Cockpit EV.\n\n2. Động cơ Xác thực Firmware cũ (Legacy Auth Engine):\n   - Khôi phục và chuẩn hóa cơ chế đăng nhập Bluetooth trên cổng GATT c75ebe03 (LEGACY_APP_AUTH).\n   - Hiện thực thuật toán mã hóa đối xứng HMAC-SHA256 chuẩn Dat Bike:\n     - Ghép tiền tố: DBauth + 15 bytes challenge nonce.\n     - Ký số HMAC với mật khẩu xe và phản hồi 16 bytes challenge response.\n   - Cơ chế bắt tuyến thông minh (Adaptive Routing): Tự động p...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.26/DatBike_v2.6.26.ipa",
+          "size": 14431235,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.25",
+          "buildVersion": "11",
+          "date": "2026-11-04T04:00:16Z",
+          "localizedDescription": "🚀 Cập nhật & Cải tiến trong bản phát hành v2.6.25:\n\n1. Tối ưu Bản đồ phóng to (Fullscreen Map Cockpit):\n   - Loại bỏ hoàn toàn các nút điều khiển xe (Bật nguồn, Tắt máy, Khóa an toàn) khi mở toàn màn hình bản đồ.\n   - Tránh hiện tượng dư thừa nút điều khiển (tổng 6 nút trước đây), giải phóng 100% diện tích cho bản đồ và HUD tốc độ GPS để quan sát cung đường tốt nhất.\n   - Khi cần điều khiển xe, người dùng chỉ cần nhấn nút thu nhỏ bản đồ ở góc phải để trở về giao diện chính của Dashboard.\n\n2. Chuyển tính năng \"Vận hành & Tốc độ\" vào mục NÂNG CAO:\n   - Nhận định rủi ro khi tính năng can thiệp trực tiếp vào bộ điều tốc động cơ VESC và chưa phát hành chính thức cho người dùng phổ thông.\n   - Di chuyển toàn bộ thiết lập Giới hạn tốc độ 60 km/h và Chế độ ga Grab vào bên trong danh mục NÂNG CAO & VẬN HÀNH THỬ NGHIỆM kèm biển cảnh báo rủi ro người dùng.\n   - Mục \"AN TOÀN XE\" ở giao diện cài đặt được chuẩn hóa gọn gàng, tập trung vào tính năng Khóa an toàn chống trộm.\n\n3. Loại bỏ toàn bộ thông tin/biến nội bộ Firmware trên giao diện Cài đặt:\n   - Gỡ bỏ các hộp thông báo đặc tả kỹ thuật RE2 (kênh 0x350D9A82, setBeepUUID, NVS, ghi Plain '1').\n   - Gỡ bỏ các thông báo lưu ý nội bộ ECE là \"c...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.25/DatBike_v2.6.25.ipa",
+          "size": 14428524,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.24",
+          "buildVersion": "10",
+          "date": "2026-11-04T03:41:11Z",
+          "localizedDescription": "🚀 Cập nhật & Nâng cấp trong bản phát hành v2.6.24:\n\n1. Bỏ triệt để địa chỉ gắn cứng (Hardcode) trên tính năng Radar & Định vị đỗ xe:\n   - Gỡ bỏ hoàn toàn địa chỉ placeholder giả định (*Vincom Center Đồng Khởi · Hầm B2 - Cột K12*) và thời gian đỗ giả định (*Đã đỗ 2h 18p*).\n   - Khi chưa có dữ liệu đỗ xe được lưu từ kết nối BLE hoặc GPS, hệ thống hiển thị chính xác trạng thái trung thực: *\"Chưa có thông tin điểm đỗ xe\"* / *\"Chưa có dữ liệu đỗ xe\"*.\n   - Cho phép người dùng nhấn nút Sửa để ghi chú cột đỗ hoặc tầng hầm thủ công bất kỳ lúc nào.\n   - Bản đồ mini trong màn hình Tìm xe chỉ vẽ đường đi bộ và ghim xe khi đã thực sự ghi nhận vị trí đỗ, không vẽ đường nối giả định.\n\n2. Khắc phục logo bị che khuất và làm nổi bật nút Phóng to trên Dashboard Cockpit:\n   - Bố cục lại hàng tiêu đề của Thẻ Taplo Tốc độ: Tách nút phóng to thành hàng riêng biệt phía trên Mode Lái xe.\n   - Đặt biểu tượng Logo 3D Dat Bike (bike_logo_3d.png) nổi bật bên cạnh Tên xe ở góc trái cả khi ở chế độ bình thường lẫn khi Phóng to toàn màn hình.\n   - Tăng kích thước nút chuyển đổi phóng to/thu nhỏ (_miniGlassActionBtn) lên chuẩn 38x38px với Icon 20px nổi bật, viền kính quang học mở, không bao giờ bị chèn ép hay...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.24/MyBike_v2.6.24.ipa",
+          "size": 17084109,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.23",
+          "buildVersion": "9",
+          "date": "2026-11-04T02:45:38Z",
+          "localizedDescription": "🚀 Khắc phục & Tối ưu hoá trong bản phát hành v2.6.23:\n\n1. Khắc phục triệt để lỗi treo nút và lệnh không gửi được trên iOS CoreBluetooth:\n   - Giới hạn Timeout cho hàng đợi GATT (_enqueueGatt): Toàn bộ thao tác đọc/ghi BLE được giới hạn explicit timeout tối đa 2.5s - 3.5s. Loại bỏ hoàn toàn tình trạng chuỗi Future bị nghẽn vô hạn (deadlock) khi thiết bị ngoại vi trễ phản hồi hoặc chuyển trạng thái nguồn.\n   - Ưu tiên lệnh người dùng (Priority Command Dispatch): Tự động bỏ qua/tạm hoãn các lượt quét dữ liệu định kỳ (_pollDashboard, fetchBatteryDetails) khi người dùng đang gửi lệnh điều khiển xe, giải phóng 100% băng thông Bluetooth cho lệnh Bật / Tắt / Khóa.\n   - Đồng bộ hóa luồng Keepalive: Tích hợp các thao tác ghi/đọc chứng thực duy trì phiên (_runKeepaliveCycle) vào chung hàng đợi GATT có kiểm soát; tạm hoãn Keepalive trong tích tắc khi đang gửi lệnh nguồn để ngăn ngừa hoàn toàn hiện tượng lệch _writeCounter hoặc Session Key làm xe từ chối lệnh.\n   - Cơ chế Tự động gửi lại (Auto-retry 1 lần): Bổ sung 2 lượt gửi tin cậy với khoảng chờ 200ms cho hàm _sendPowerCommand, đảm bảo lệnh luôn được giao thành công tới xe ngay cả khi kết nối iOS CoreBluetooth bị rung lắc hoặc trễ bus....",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.23/MyBike_v2.6.23.ipa",
+          "size": 17088603,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.22",
+          "buildVersion": "8",
+          "date": "2026-11-03T13:53:31Z",
+          "localizedDescription": "✨ Điểm mới trong bản cập nhật v2.6.22:\n\n1. Phóng to độc lập Bản đồ & Màn hình Tốc độ (Independent Zoom Modes):\n   - Cho phép người lái phóng to riêng biệt Cụm đồng hồ tốc độ (Speedometer HUD) hoặc Bản đồ GPS (Cockpit Live Map) theo nhu cầu quan sát thực tế.\n   - Chế độ phóng to Đồng hồ tốc độ: Mở rộng 100% diện tích màn hình với vòng cung đo tốc độ lớn sắc nét (lên tới 280dp), thanh năng lượng tức thời Luminous Beam và hàng thông số PIN / Điện áp / ODO trực quan.\n   - Chế độ phóng to Bản đồ GPS: Chiếm trọn 100% không gian hiển thị kết hợp Speed HUD Pill dạng kính mờ (KM/H + % PIN) nổi góc trên và 3 nút điều khiển nhanh (Bật / Tắt / Khóa) nổi góc dưới.\n   - Nút thu nhỏ (Icons.fullscreen_exit_rounded) luôn sẵn sàng để trở về bố cục mặc định chỉ với 1 chạm.\n   - Hoạt động mượt mà trên cả 2 chế độ hiển thị: Dọc (Portrait) và Ngang (Landscape HUD 70/30).\n\n2. Tinh chỉnh Vết loang Xi-nhan quang học (Optical Signal Bloom):\n   - Loại bỏ hoàn toàn cảm giác gắt, thô cứng của dải màu cũ; thay bằng cấu trúc gradient đa tầng mềm mại (5 stops) tỏa mượt từ viền ngoài vào tâm.\n   - Bổ sung viền quang học (Luminous Optical Rim Guide) với hiệu ứng bóng mờ nhẹ, tạo cảm giác phản quang ánh sáng như...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.22/MyBike_v2.6.22.ipa",
+          "size": 17081924,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.21",
+          "buildVersion": "7",
+          "date": "2026-11-03T12:09:51Z",
+          "localizedDescription": "✨ Thay đổi trong bản v2.6.21:\n- Tối ưu Dashboard HUD: Ẩn thanh thông báo sạc xe (NoticeBanner) trên màn hình Dashboard nhằm loại bỏ hiện tượng banner liên tục nhảy lên/xuống khi xe kích hoạt phanh tái sinh nạp điện (Regenerative braking / Recup power) trong quá trình vận hành xe.\n- Giữ vững giao diện taplo tốc độ ổn định, liền mạch và tập trung cho người lái.\n- Tính năng theo dõi sạc chi tiết và cấu hình profile sạc vẫn hoạt động đầy đủ tại Tab chuyên dụng Sạc Pin (Charging).",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.21/MyBike_v2.6.21.ipa",
+          "size": 17074357,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.20",
+          "buildVersion": "6",
+          "date": "2026-11-03T11:27:29Z",
+          "localizedDescription": "✨ Có gì mới trong bản v2.6.20:\n- Tự động ghi nhớ vị trí đỗ xe (Auto Parking Pin): Tự động lưu tọa độ GPS, mức pin, điện áp và thời điểm đỗ xe ngay khi xe tắt nguồn hoặc ngắt kết nối BLE.\n- Tìm xe thông minh phong cách Apple Find My (Precision Radar Gauge):\n  - Đồng hồ la bàn quang học mở (Borderless Open Luxury Dial) với vạch chia độ thể thao 360°, dải đo sóng RSSI 5 mức hairline.\n  - Chuyển tiếp trạng thái theo cự ly thực tế: Dẫn đường đi bộ (GPS) -> Bắt sóng -> Đang lại gần -> Rất gần (<6m) -> Ngay bên cạnh (<1.5m).\n  - Phản hồi rung haptic heartbeat đa tầng theo nhịp khoảng cách tiệm cận.\n- Hiệu ứng vệt sáng xi-nhan phát quang (Optical Signal Bloom): Vệt sáng lan tỏa màu cam đỏ ấm áp phát ra từ viền khi kích hoạt xi-nhan tìm xe.\n- Bố cục kép đa chiều: Tối ưu hoàn hảo cho cả màn hình dọc (Portrait) và Cockpit HUD ngang 70/30 (Landscape).\n- Bộ 3 nút hỗ trợ tìm xe siêu tốc: Kêu Còi, Nháy Xi-nhan, Mở Khóa xe trong 1 hàng trực quan.",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.20/MyBike_v2.6.20.ipa",
+          "size": 17074472,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.19",
+          "buildVersion": "5",
+          "date": "2026-11-03T09:16:24Z",
+          "localizedDescription": "Release v2.6.19 - Redesigned Cockpit HUD v6\n\nCác nâng cấp nổi bật:\n- Cụm hiển thị Mode lái: Chính giữa phía trên taplo, không viền, tên gọn chuẩn Dat Bike: SPORT (S), DRIVE (D), ECO (E).\n- Vết ánh sáng tỏa ra của Xi-nhan: Ẩn hoàn toàn khi tắt; phát quầng sáng cam-đỏ tỏa lan mềm mại khi bật.\n- Thanh tia sáng nạp/xả Luminous Energy Bar: Thiết kế borderless, tỏa tia sáng RECUP (xanh mint) và PWR (cyan/cam).\n- Bản đồ Live Cockpit 30%: Hiển thị hướng mũi tên xoay thực tế, tốc độ GPS độc lập và sparkline mini.\n- Bố cục ngang 70/30: Cụm tốc độ 70%, cột phải 30% chia 2 phần (bản đồ + 3 nút điều khiển xe).",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.19/MyBike_v2.6.19.ipa",
+          "size": 17044639,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.18",
+          "buildVersion": "4",
+          "date": "2026-11-03T07:04:05Z",
+          "localizedDescription": "🚀 Có gì mới trong bản v2.6.18\n\n1. Tinh gọn giao diện người dùng (Clean & Professional Consumer UI):\n- Ẩn hoàn toàn khỏi Dashboard chính (MyBikeScreen): Gỡ bỏ 2 nút biểu tượng Nhật ký BLE và Phòng Lab khỏi thanh Header, giúp Header cân đối, thanh lịch và tập trung hoàn toàn vào tên xe, thông số điều khiển và nút Cockpit HUD.\n- Ẩn khỏi Cài đặt xe (VehicleSettingsScreen): Gỡ bỏ các nút Nhật ký & Lab trên AppBar, giữ giao diện cài đặt trực quan, chuẩn phong cách EV.\n- Menu Hồ sơ cá nhân (ProfileScreen): Ẩn các mục Nhật ký Bluetooth và Phòng thí nghiệm Lab khỏi danh sách mặc định.\n- Chế độ Kỹ thuật viên bảo mật (5-Tap Developer Mode): Dành riêng cho kỹ thuật viên và kiểm thử viên khi cần phân tích lỗi trên xe khách hàng: Chạm nhanh 5 lần vào mục *\"Thông tin ứng dụng\"* trong tab Chủ xe để bật/tắt hiển thị menu Kỹ thuật viên (Logs & Lab).\n\n2. Kế thừa toàn bộ tính năng v2.6.17:\n- Quản lý Nhà xe (Garage): Thêm, Xóa, Sửa, Xem danh sách xe đa phương tiện.\n- Điều khiển Multi-xe chuyển đổi 1-chạm mượt mà với mật khẩu BLE độc lập.\n\n---\n📦 Tải về cài đặt:\n- Android: Tải file APK bên dưới và cài đặt trực tiếp.\n- iOS: Tải file .ipa bên dưới (sử dụng AltStore, Sideloadly, TrollStore hoặc Scarlet đ...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.18/MyBike_v2.6.18.ipa",
+          "size": 17040654,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.17",
+          "buildVersion": "3",
+          "date": "2026-11-03T05:51:49Z",
+          "localizedDescription": "🚀 Có gì mới trong bản v2.6.17\n\n1. Quản lý Nhà xe chuyên nghiệp (Garage đa phương tiện):\n- Xem danh sách xe (Xem): Hiển thị toàn bộ các xe Dat Bike đã lưu kèm thông tin trực quan: Tên xe, dòng xe (Quantum S1, Quantum, Weaver++, Weaver 200, Weaver), biển số xe chuẩn Việt Nam, mã Bluetooth MAC/UUID, % pin và ODO lần cuối kết nối, huy hiệu xe mặc định và trạng thái kết nối trực tiếp.\n- Thêm xe linh hoạt (Thêm): Thêm xe mới qua quét Bluetooth BLE tự động hoặc nhập thủ công (ID, Tên, Dòng xe, Biển số, Mật khẩu BLE riêng biệt, Ghi chú).\n- Chỉnh sửa xe chi tiết (Sửa): Tùy biến tên xe, dòng xe, biển kiểm soát, màu xe, ghi chú và mật khẩu kết nối BLE riêng cho từng chiếc.\n- Xóa xe an toàn (Xóa): Xác nhận an toàn trước khi xóa, tự động ngắt kết nối an toàn nếu đang kết nối chiếc xe đó và tự động nâng cấp xe kế tiếp làm xe mặc định.\n\n2. Điều khiển & Chuyển đổi Multi-xe 1 chạm (Multi-bike Control):\n- Chuyển xe nhanh: Đổi xe điều khiển trực tiếp ngay từ Header hoặc Menu Quick Switcher trên màn hình chính (MyBikeScreen) hoặc trong Nhà xe (VehicleManagementScreen).\n- Kết nối thông minh: Ngắt kết nối xe cũ an toàn, nạp đúng mật khẩu BLE riêng của xe mới (bike_pwd_<id>), tự động kết nối và đồng b...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.17/MyBike_v2.6.17.ipa",
+          "size": 17039932,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.16",
+          "buildVersion": "2",
+          "date": "2026-11-03T03:46:13Z",
+          "localizedDescription": "✨ Điểm mới trong bản cập nhật v2.6.16\n\n1. Đồng bộ trạng thái khóa xe (isLocked) thời gian thực từ MCU:\n   - App tự động trích xuất trạng thái khóa thực tế từ gói dữ liệu MCU Dashboard (BikeState.lock = index 7).\n   - Khi quẹt thẻ NFC mở xe hoặc khóa xe, App lập tức cập nhật trạng thái icon và nhãn Khóa Cổ / Mở Khóa mà không bị lệch trạng thái.\n   - Khi xe chuyển sang các trạng thái chạy (parking, drive, super_, standBy,...), App tự động nhận diện xe đã mở khóa an toàn.\n\n2. Bảo vệ Walk-Up Proximity — Triệt tiêu lỗi tắt nguồn nhầm khi lại gần:\n   - Bắt buộc kiểm tra gói telemetry hợp lệ (lastTelemetry != null) trước khi thực thi bất kỳ kịch bản cự ly tự động nào.\n   - Khi tiến lại gần xe đã bật nguồn sẵn (isBikeOn == true), App tuyệt đối không gửi lệnh bật xe (tránh gửi xung điều khiển làm xe bị ngắt nguồn ngoài ý muốn).\n   - Chỉ gửi lệnh mở khóa khi xe thực sự đang khóa, và chỉ gửi lệnh bật nguồn khi xe thực sự đang tắt.\n\n3. Tính chất lũy đẳng (Idempotency) cho các lệnh điều khiển nguồn:\n   - turnOnBike: Bỏ qua nếu xe đã bật nguồn.\n   - turnOffBike: Bỏ qua nếu xe đã tắt nguồn.\n   - unlockBike & lockBike: Bỏ qua nếu xe đã ở đúng trạng thái mong muốn.\n\n---\nFile cài đặt:\n- Android:...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.16/MyBike_v2.6.16.ipa",
+          "size": 16971689,
+          "minOSVersion": "15.0"
+        },
+        {
+          "version": "2.6.15",
+          "buildVersion": "1",
+          "date": "2026-11-02T11:05:42Z",
+          "localizedDescription": "🚀 Bản cập nhật v2.6.15 - Xử lý triệt để lỗi treo quét & không tìm thấy thiết bị Bluetooth trên iOS 18.7.8+\n\n🔍 Nguyên nhân gốc rễ đã được tìm ra và khắc phục:\n1. Khắc phục lỗi UnsupportedError: getExternalStoragePath is not supported on this platform trong BleLogger:\n   - Trước khi phát lệnh FlutterBluePlus.startScan(), màn hình quét gọi await BleLogger.instance.startSession(), bên trong gọi thẳng getExternalStorageDirectory() của path_provider.\n   - Trên iOS (path_provider_foundation), hàm getExternalStorageDirectory() luôn ném ngoại lệ UnsupportedError (vì iOS chỉ hỗ trợ sandbox NSDocumentDirectory).\n   - Ngoại lệ này làm hàm _scan() bị ngắt đột ngột ngay trước dòng FlutterBluePlus.startScan(), khiến trạng thái _scanning = true (\"Đang quét…\") bị kẹt vĩnh viễn mà thực chất lệnh quét BLE chưa từng được gọi trên iOS!\n   - Giải pháp: Chỉ gọi getExternalStorageDirectory() trên Platform.isAndroid, dùng getApplicationDocumentsDirectory() chuẩn trên iOS và bọc try/catch toàn bộ BleLogger.\n2. Loại bỏ xung đột CBCentralManager kép trên iOS:\n   - Gỡ bỏ Permission.bluetooth.request() của permission_handler trên iOS (vốn tạo một CBCentralManager thứ 2 và bị treo callback khi quyền ở trạng t...",
+          "downloadURL": "https://github.com/ducmandev/mybike_app/releases/download/v2.6.15/MyBike_v2.6.15.ipa",
+          "size": 16970322,
+          "minOSVersion": "15.0"
+        }
+      ]
+    }
+  ],
+  "news": [
+    {
+      "title": "My Bike v2.6.50 đã sẵn sàng",
+      "identifier": "mybike-release-2.6.50",
+      "caption": "Cập nhật 1 chạm trực tiếp từ nguồn GitHub Release qua SideStore / AltStore.",
+      "date": "2026-11-19T10:08:26Z",
+      "tintColor": "#00A86B",
+      "notify": true,
+      "appID": "vn.mybike.mybikeApp",
+      "url": "https://github.com/ducmandev/mybike_app/releases/tag/v2.6.50"
+    }
+  ]
+}
