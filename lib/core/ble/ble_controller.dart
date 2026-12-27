@@ -334,8 +334,8 @@ class BleState {
     this.isLocked = false,
     this.autoReconnect = true,
     this.continuousScan = false,
-    this.reconnectMaxAttempts = 5,
-    this.reconnectIntervalSeconds = 5,
+    this.reconnectMaxAttempts = 10,
+    this.reconnectIntervalSeconds = 3,
     this.frameSerial,
     this.bikeModelCode,
     this.boardManifest,
@@ -501,10 +501,16 @@ class BleController extends Notifier<BleState> {
   static const _kLastBikeId = 'last_bike_id';
   static const _kLastBikeName = 'last_bike_name';
   static const _backoff = [2, 4, 8, 16, 30]; // giây
+  static const int _maxAndroidScansPer30s = 3;
+  static const Duration _androidScanThrottleWindow = Duration(seconds: 30);
+  static const Duration _androidPostScanSettle = Duration(milliseconds: 250);
 
   StreamSubscription? _connSub;
   StreamSubscription? _notifySub;
   Timer? _reconnectTimer;
+  final List<DateTime> _recentAndroidScanStarts = <DateTime>[];
+  Completer<void>? _passiveConnectCancel;
+  BluetoothDevice? _passiveConnectDevice;
   Timer? _pollTimer;
   bool _pollBusy = false;
   bool _authInProgress = false;
@@ -696,8 +702,8 @@ class BleController extends Notifier<BleState> {
     final savedUserName = prefs.getString(_kUserName);
     final autoReconn = prefs.getBool(_kAutoReconnect) ?? true;
     final contScan = prefs.getBool(_kContinuousScan) ?? false;
-    final reconnMax = prefs.getInt(_kReconnectMaxAttempts) ?? 5;
-    final reconnInterval = prefs.getInt(_kReconnectIntervalSeconds) ?? 5;
+    final reconnMax = prefs.getInt(_kReconnectMaxAttempts) ?? 10;
+    final reconnInterval = prefs.getInt(_kReconnectIntervalSeconds) ?? 3;
 
     final savedBikes = await VehicleStorageService.instance.loadSavedBikes();
     final tokenOverride =
@@ -2425,12 +2431,142 @@ class BleController extends Notifier<BleState> {
     }
   }
 
-  Future<void> _connectWithCachePrime(
+  /// Giới hạn số lần gọi `startScan` trên Android trong cửa sổ 30 giây (tối đa 3 lần)
+  /// để tránh chạm ngưỡng Android Scan Throttle (5 lần / 30 giây bị OS chặn ngầm).
+  @visibleForTesting
+  bool tryReserveAndroidScanSlot({DateTime? now}) {
+    final t = now ?? DateTime.now();
+    _recentAndroidScanStarts.removeWhere(
+      (ts) => t.difference(ts) >= _androidScanThrottleWindow,
+    );
+    if (_recentAndroidScanStarts.length >= _maxAndroidScansPer30s) {
+      return false;
+    }
+    _recentAndroidScanStarts.add(t);
+    return true;
+  }
+
+  /// Hủy ngay tiến trình chờ `autoConnect: true` trên Android để giải phóng GATT handle
+  /// và tránh xung đột khi người dùng ngắt kết nối hoặc mở màn hình Quét thủ công.
+  void _cancelPassiveConnect() {
+    final c = _passiveConnectCancel;
+    _passiveConnectCancel = null;
+    if (c != null && !c.isCompleted) {
+      c.complete();
+    }
+    final dev = _passiveConnectDevice;
+    _passiveConnectDevice = null;
+    if (dev != null) {
+      unawaited(
+        dev.disconnect(queue: false, androidDelay: 0).catchError((_) {}),
+      );
+    }
+  }
+
+  /// Chờ kết nối thụ động bằng `autoConnect: true` của Android Bluetooth stack.
+  /// - Không tốn hạn mức scan 5 lần/30s của Android.
+  /// - Bắt dính xe ngay mili-giây đầu tiên xe bật quảng bá / vào tầm phủ sóng.
+  /// - Luôn giải phóng GATT handle bằng `disconnect(queue: false)` nếu timeout hoặc bị hủy.
+  Future<void> _connectAndroidPassiveAutoConnect(
     BluetoothDevice device, {
-    Duration timeout = const Duration(seconds: 10),
+    required Duration window,
+    required bool isBonded,
+    required bool isBackgroundReconnect,
+  }) async {
+    if (device.isConnected) return;
+    _cancelPassiveConnect();
+    final cancelCompleter = Completer<void>();
+    _passiveConnectCancel = cancelCompleter;
+    _passiveConnectDevice = device;
+
+    BleLogger.instance.event('connect_passive_autoconnect_start', {
+      'device_id': device.remoteId.str,
+      'window_s': window.inSeconds,
+      'bonded': isBonded,
+      'background': isBackgroundReconnect,
+    });
+
+    StreamSubscription<BluetoothConnectionState>? stateSub;
+    final connectedCompleter = Completer<void>();
+    try {
+      stateSub = device.connectionState.listen((s) {
+        if (s == BluetoothConnectionState.connected &&
+            !connectedCompleter.isCompleted) {
+          connectedCompleter.complete();
+        }
+      });
+
+      // Bắt buộc mtu: null khi autoConnect: true theo yêu cầu của flutter_blue_plus;
+      // _establishInner sẽ gọi requestMtu(517) ngay sau khi kết nối thành công.
+      await device.connect(
+        license: License.nonprofit,
+        mtu: null,
+        autoConnect: true,
+      );
+
+      if (device.isConnected) {
+        BleLogger.instance.event('connect_passive_autoconnect_hit', {
+          'device_id': device.remoteId.str,
+          'immediate': true,
+        });
+        return;
+      }
+
+      var cancelled = false;
+      final winner = await Future.any<String>([
+        connectedCompleter.future.then((_) => 'connected'),
+        cancelCompleter.future.then((_) {
+          cancelled = true;
+          return 'cancelled';
+        }),
+        Future<String>.delayed(window, () => 'timeout'),
+      ]);
+
+      if (winner == 'connected' || device.isConnected) {
+        BleLogger.instance.event('connect_passive_autoconnect_hit', {
+          'device_id': device.remoteId.str,
+          'immediate': false,
+        });
+        return;
+      }
+
+      try {
+        await device.disconnect(queue: false, androidDelay: 0);
+      } catch (_) {}
+
+      if (cancelled) {
+        throw Exception('Đã hủy chờ kết nối tự động');
+      }
+      throw TimeoutException(
+        'Không tìm thấy tín hiệu xe sau ${window.inSeconds}s chờ kết nối thụ động',
+      );
+    } catch (e) {
+      if (!device.isConnected) {
+        try {
+          await device.disconnect(queue: false, androidDelay: 0);
+        } catch (_) {}
+      }
+      rethrow;
+    } finally {
+      await stateSub?.cancel();
+      if (identical(_passiveConnectCancel, cancelCompleter)) {
+        _passiveConnectCancel = null;
+      }
+      if (identical(_passiveConnectDevice, device)) {
+        _passiveConnectDevice = null;
+      }
+    }
+  }
+
+  Future<BluetoothDevice> _connectWithCachePrime(
+    BluetoothDevice device, {
+    Duration timeout = const Duration(seconds: 12),
     bool isBackgroundReconnect = false,
   }) async {
     BluetoothDevice targetDevice = device;
+    final targetIdLower = device.remoteId.str.toLowerCase();
+    var isBonded = false;
+
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
       try {
         final sys = await FlutterBluePlus.systemDevices([
@@ -2439,25 +2575,39 @@ class BleController extends Notifier<BleState> {
           Guid(Gatt.infoService),
         ]);
         final sysMatch = sys
-            .where((d) => d.remoteId.str.toLowerCase() == device.remoteId.str.toLowerCase())
+            .where((d) => d.remoteId.str.toLowerCase() == targetIdLower)
             .firstOrNull;
         if (sysMatch != null) {
           targetDevice = sysMatch;
+        }
+      } catch (_) {}
+    } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final bonded = await FlutterBluePlus.bondedDevices;
+        final bondedMatch = bonded
+            .where((d) => d.remoteId.str.toLowerCase() == targetIdLower)
+            .firstOrNull;
+        if (bondedMatch != null) {
+          targetDevice = bondedMatch;
+          isBonded = true;
         }
       } catch (_) {}
     }
 
     // 1. Kiểm tra nếu thiết bị đã được kết nối ở cấp độ OS (Android/iOS)
     final alreadyConnected = FlutterBluePlus.connectedDevices
-        .any((d) => d.remoteId == targetDevice.remoteId);
-    if (alreadyConnected) {
+        .where((d) => d.remoteId.str.toLowerCase() == targetIdLower)
+        .firstOrNull;
+    if (alreadyConnected != null) {
+      targetDevice = alreadyConnected;
+      if (targetDevice.isConnected) return targetDevice;
       try {
         await targetDevice.connect(
           license: License.nonprofit,
           timeout: const Duration(seconds: 4),
           autoConnect: false,
         );
-        return;
+        return targetDevice;
       } catch (_) {}
     }
 
@@ -2471,43 +2621,106 @@ class BleController extends Notifier<BleState> {
       }
     } catch (_) {}
 
-    // 3. Scan nhanh chủ động (Active Scan 2s) trên Android để làm mới BLE cache và bắt kịp gói tin quảng bá.
-    // Trên iOS: Bỏ qua bước này vì CoreBluetooth tự quản lý cache; scan với filter service lạ sẽ gây treo 3s và xung đột CBCentralManager.
-    try {
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android && !FlutterBluePlus.isScanningNow) {
-        StreamSubscription? scanSub;
-        final completer = Completer<void>();
-        scanSub = FlutterBluePlus.scanResults.listen((results) {
-          if (results.any((r) => r.device.remoteId == targetDevice.remoteId)) {
-            if (!completer.isCompleted) {
-              completer.complete();
-              try {
-                FlutterBluePlus.stopScan();
-              } catch (_) {}
-            }
-          }
-        });
-        await FlutterBluePlus.startScan(
-          withRemoteIds: [targetDevice.remoteId.str],
-          timeout: const Duration(seconds: 2),
-          androidScanMode: AndroidScanMode.lowLatency,
-        );
-        await completer.future.timeout(
-          const Duration(seconds: 2),
-          onTimeout: () {},
-        );
-        await scanSub.cancel();
-      }
-    } catch (_) {
-    } finally {
-      if (FlutterBluePlus.isScanningNow) {
+    // 3. Chiến lược 2 pha riêng cho Android:
+    //    - Pha A: Quét chủ động 3.5s (không dùng hardware MAC filter dễ miss trên ROM OEM,
+    //      có giới hạn <= 3 lần/30s chống Android Scan Throttle). Nếu thấy xe -> dừng quét,
+    //      nghỉ 250ms cho HCI ổn định rồi connect trực tiếp (autoConnect: false) -> vào < 1.5s!
+    //    - Pha B: Nếu không thấy xe quảng bá hoặc đang tiết kiệm quota scan -> chuyển sang
+    //      Android passive autoConnect: true (25s) thay vì treo mù 10s với autoConnect: false!
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      BluetoothDevice? scannedDevice;
+      int? scannedRssi;
+      var scanAttempted = false;
+
+      if (!FlutterBluePlus.isScanningNow && tryReserveAndroidScanSlot()) {
+        scanAttempted = true;
+        StreamSubscription<List<ScanResult>>? scanSub;
         try {
-          await FlutterBluePlus.stopScan();
-        } catch (_) {}
+          final completer = Completer<ScanResult?>();
+          scanSub = FlutterBluePlus.scanResults.listen((results) {
+            for (final r in results) {
+              if (r.device.remoteId.str.toLowerCase() == targetIdLower) {
+                if (!completer.isCompleted) {
+                  completer.complete(r);
+                }
+                break;
+              }
+            }
+          });
+          await FlutterBluePlus.startScan(
+            timeout: const Duration(milliseconds: 3500),
+            androidScanMode: AndroidScanMode.lowLatency,
+          );
+          final hit = await completer.future.timeout(
+            const Duration(milliseconds: 3500),
+            onTimeout: () => null,
+          );
+          if (hit != null) {
+            scannedDevice = hit.device;
+            scannedRssi = hit.rssi;
+            BleLogger.instance.event('cache_prime_scan_hit', {
+              'device_id': hit.device.remoteId.str,
+              'rssi': scannedRssi,
+              'adv_name': hit.advertisementData.advName,
+            });
+          } else {
+            BleLogger.instance.event('cache_prime_scan_miss', {
+              'device_id': targetDevice.remoteId.str,
+              'bonded': isBonded,
+            });
+          }
+        } catch (e) {
+          BleLogger.instance.event('cache_prime_scan_err', {'error': '$e'});
+        } finally {
+          await scanSub?.cancel();
+          if (FlutterBluePlus.isScanningNow) {
+            try {
+              await FlutterBluePlus.stopScan();
+            } catch (_) {}
+          }
+          // Chờ HCI controller kết thúc hẳn stopLeScan trước khi gọi connectGatt
+          await Future<void>.delayed(_androidPostScanSettle);
+        }
+      }
+
+      if (scannedDevice != null) {
+        final directDev = scannedDevice;
+        try {
+          await directDev.connect(
+            license: License.nonprofit,
+            timeout: timeout,
+            mtu: Gatt.androidMtu,
+            autoConnect: false,
+          );
+          return directDev;
+        } catch (e) {
+          try {
+            await directDev.disconnect(queue: false, androidDelay: 0);
+          } catch (_) {}
+          // Nếu xe vừa biến mất giữa lúc stopScan->connect, rơi xuống passive autoConnect khi reconnect nền
+          if (!isBackgroundReconnect) rethrow;
+          BleLogger.instance.event('direct_connect_fallback_passive', {
+            'device_id': directDev.remoteId.str,
+            'error': '$e',
+          });
+        }
+      }
+
+      // Không thấy xe trong active scan hoặc đang tiết kiệm quota scan -> dùng passive autoConnect: true
+      if (isBackgroundReconnect || scanAttempted || isBonded) {
+        await _connectAndroidPassiveAutoConnect(
+          targetDevice,
+          window: isBackgroundReconnect
+              ? const Duration(seconds: 25)
+              : const Duration(seconds: 15),
+          isBonded: isBonded,
+          isBackgroundReconnect: isBackgroundReconnect,
+        );
+        return targetDevice;
       }
     }
 
-    // 4. Kết nối trực tiếp sau khi cache đã được làm mới
+    // 4. Đường kết nối trực tiếp (iOS / fallback)
     final effectiveTimeout = (!kIsWeb &&
             defaultTargetPlatform == TargetPlatform.iOS &&
             isBackgroundReconnect)
@@ -2520,11 +2733,17 @@ class BleController extends Notifier<BleState> {
         timeout: effectiveTimeout,
         autoConnect: false,
       );
+      return targetDevice;
     } catch (e) {
       final isIosMissingPeripheral = !kIsWeb &&
           defaultTargetPlatform == TargetPlatform.iOS &&
           e.toString().toLowerCase().contains('peripheral not found');
-      if (!isIosMissingPeripheral) rethrow;
+      if (!isIosMissingPeripheral) {
+        try {
+          await targetDevice.disconnect(queue: false, androidDelay: 0);
+        } catch (_) {}
+        rethrow;
+      }
 
       // CoreBluetooth đã xóa cache peripheral sau thời gian dài ngắt kết nối:
       // quét nhanh theo remoteId để đăng ký lại peripheral trước khi kết nối.
@@ -2534,8 +2753,7 @@ class BleController extends Notifier<BleState> {
         final completer = Completer<BluetoothDevice?>();
         scanSub = FlutterBluePlus.scanResults.listen((results) {
           for (final r in results) {
-            if (r.device.remoteId.str.toLowerCase() ==
-                targetDevice.remoteId.str.toLowerCase()) {
+            if (r.device.remoteId.str.toLowerCase() == targetIdLower) {
               if (!completer.isCompleted) completer.complete(r.device);
               try {
                 FlutterBluePlus.stopScan();
@@ -2568,6 +2786,7 @@ class BleController extends Notifier<BleState> {
         timeout: effectiveTimeout,
         autoConnect: false,
       );
+      return matchedDevice;
     }
   }
 
@@ -2575,22 +2794,32 @@ class BleController extends Notifier<BleState> {
     BluetoothDevice device, {
     bool isBackgroundReconnect = false,
   }) async {
-    await _connectWithCachePrime(device, isBackgroundReconnect: isBackgroundReconnect);
+    final activeDevice = await _connectWithCachePrime(
+      device,
+      isBackgroundReconnect: isBackgroundReconnect,
+    );
     _connectedAt = DateTime.now();
     _resetStaleRssiFilter();
     _walkUpRetryAfter = null;
-    BleLogger.instance.event('connected', {'device_id': device.remoteId.str});
+    BleLogger.instance.event('connected', {'device_id': activeDevice.remoteId.str});
     _writeCounter = 0;
     _dashboardFailStreak = 0;
-    int mtu = 23;
-    if (defaultTargetPlatform == TargetPlatform.android) {
+    int mtu = activeDevice.mtuNow;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      if (mtu < 247) {
+        try {
+          mtu = await activeDevice.requestMtu(Gatt.androidMtu);
+        } catch (_) {}
+      }
       try {
-        mtu = await device.requestMtu(Gatt.androidMtu);
+        await activeDevice.requestConnectionPriority(
+          connectionPriorityRequest: ConnectionPriority.high,
+        );
       } catch (_) {}
     }
     BleLogger.instance.event('mtu', {'mtu': mtu});
 
-    final services = await device.discoverServices();
+    final services = await activeDevice.discoverServices();
 
     // BẢNG GATT ĐẦY ĐỦ — dữ liệu vàng để hoàn thiện bản đồ UUID.
     final gattTable = <Map<String, Object?>>[];
@@ -2619,7 +2848,7 @@ class BleController extends Notifier<BleState> {
     for (final s in services) {
       allChars.addAll(s.characteristics);
     }
-    state = state.copyWith(device: device, characteristics: allChars);
+    state = state.copyWith(device: activeDevice, characteristics: allChars);
 
     // Đọc firmware version (d1da175e) qua _commandQueue — trả semver thuần ("1.14.0"/"1.14.1"/"1.15.0").
     // Xe yêu cầu link đã bond/mã hoá: chưa bond sẽ báo ATT 0x05 / GATT 137 -> gọi _ensureBonded rồi đọc lại.
@@ -2653,7 +2882,7 @@ class BleController extends Notifier<BleState> {
             'error': '$e',
           });
           if (_isAuthError(e)) {
-            await _ensureBonded(device, reason: 'fw char bị err auth');
+            await _ensureBonded(activeDevice, reason: 'fw char bị err auth');
             try {
               final value = await _enqueueGatt(
                 () => c.read().timeout(const Duration(milliseconds: 1500)),
@@ -2667,7 +2896,15 @@ class BleController extends Notifier<BleState> {
     }
 
     // Tự động kích hoạt bắt tay xác thực phiên xe (Flow A / Flow B) qua _commandQueue
-    await authenticateSession(targetDevice: device, chars: allChars);
+    await authenticateSession(targetDevice: activeDevice, chars: allChars);
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android && !_otaInProgress) {
+      try {
+        await activeDevice.requestConnectionPriority(
+          connectionPriorityRequest: ConnectionPriority.balanced,
+        );
+      } catch (_) {}
+    }
 
     // Dashboard — ĐÃ XÁC MINH TRÊN XE THẬT: characteristic 6d2eb205 chỉ có
     // read/write, KHÔNG có notify. App gốc POLL đọc định kỳ
@@ -2709,7 +2946,7 @@ class BleController extends Notifier<BleState> {
         // TripGpsTracker chỉ được kích hoạt khi ECU xác nhận xe vào mode chạy & tốc độ > 4 km/h.
 
         // Đọc RSSI & Kiểm tra Walk-Up tức thì ở giây thứ 0 (Fast Walk-Up Check on Connect)
-        await _readAndIngestRssi(device, timeoutMs: 900);
+        await _readAndIngestRssi(activeDevice, timeoutMs: 900);
 
         // Giãn cách các tác vụ đọc thông số xe: refreshFwSettings ở 1500ms, fetchVehicleDiagnostics ở 4000ms
         // để chống nghẽn hàng đợi GATT trên CoreBluetooth iOS (vốn chạy ở MTU = 23).
@@ -3570,11 +3807,20 @@ class BleController extends Notifier<BleState> {
         deviceName: matchedSaved?.originalAdvName ?? name,
       );
       BluetoothDevice device = BluetoothDevice.fromId(id);
+      final idLower = id.toLowerCase();
       final connectedMatch = FlutterBluePlus.connectedDevices
-          .where((d) => d.remoteId.str == id)
+          .where((d) => d.remoteId.str.toLowerCase() == idLower)
           .firstOrNull;
       if (connectedMatch != null) {
         device = connectedMatch;
+      } else if (!kIsWeb && Platform.isAndroid) {
+        try {
+          final bonded = await FlutterBluePlus.bondedDevices;
+          final bondedMatch = bonded
+              .where((d) => d.remoteId.str.toLowerCase() == idLower)
+              .firstOrNull;
+          if (bondedMatch != null) device = bondedMatch;
+        } catch (_) {}
       } else if ((!kIsWeb && Platform.isIOS)) {
         try {
           final sys = await FlutterBluePlus.systemDevices([
@@ -3582,7 +3828,7 @@ class BleController extends Notifier<BleState> {
             Guid(Gatt.authService),
             Guid(Gatt.infoService),
           ]);
-          final sysMatch = sys.where((d) => d.remoteId.str.toLowerCase() == id.toLowerCase()).firstOrNull;
+          final sysMatch = sys.where((d) => d.remoteId.str.toLowerCase() == idLower).firstOrNull;
           if (sysMatch != null) device = sysMatch;
         } catch (_) {}
       }
@@ -4919,6 +5165,8 @@ class BleController extends Notifier<BleState> {
         : ((_reconnectAttempts <= _backoff.length) ? _backoff[_reconnectAttempts - 1] : 30);
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && state.autoReconnect) {
       delay = min(delay, 2);
+    } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android && state.autoReconnect) {
+      delay = min(delay, 3);
     }
 
     _reconnectPending = true;
@@ -4979,6 +5227,7 @@ class BleController extends Notifier<BleState> {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectPending = false;
+    _cancelPassiveConnect();
     if (FlutterBluePlus.isScanningNow) {
       try {
         FlutterBluePlus.stopScan();
@@ -4991,6 +5240,7 @@ class BleController extends Notifier<BleState> {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectPending = false;
+    _cancelPassiveConnect();
   }
 
   void _handleConnectionLost({required bool manual, DateTime? now}) {

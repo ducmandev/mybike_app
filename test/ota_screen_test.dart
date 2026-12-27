@@ -112,6 +112,8 @@ class _FakeOtaService extends OtaService {
   Future<FirmwareRelease> fetchLatest({
     bool beta = false,
     bool dev = false,
+    String? sessionToken,
+    bool allowS3CatalogFallback = true,
   }) async {
     fetchCalls.add((beta: beta, dev: dev));
     return FirmwareRelease(
@@ -120,6 +122,8 @@ class _FakeOtaService extends OtaService {
       isBeta: beta,
       isDev: dev,
       firmwares: releaseToReturn.firmwares,
+      source: releaseToReturn.source,
+      sourceNotice: releaseToReturn.sourceNotice,
     );
   }
 
@@ -762,6 +766,70 @@ void main() {
       expect(pushedOtaRoute, isTrue);
       expect(find.byType(OtaScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Cloud S3 Fallback Download & Android Scan Throttle Guard', () {
+    testWidgets('Cloud S3 fallback notice renders and "Tải về máy" works even when disconnected', (tester) async {
+      _setPhoneViewport(tester);
+      final transport = _FakeOtaBleTransport(
+        isConnected: false,
+        isAuthenticated: false,
+        bikeModel: BikeModel.qtS1,
+      );
+      final s3Release = OtaService.officialS3FallbackRelease(beta: false, dev: false);
+      final prebuiltFile = File(
+        '${Directory.systemTemp.path}/ota_s3_dl_test_${DateTime.now().microsecondsSinceEpoch}.bin',
+      )..writeAsBytesSync(Uint8List.fromList(List.generate(128, (i) => i % 256)));
+      addTearDown(() {
+        if (prebuiltFile.existsSync()) prebuiltFile.deleteSync();
+      });
+      final service = _FakeOtaService(releaseToReturn: s3Release)
+        ..downloadedFileToReturn = prebuiltFile;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: OtaScreen(otaService: service, transport: transport),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Kiểm tra bản mới'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('AWS S3 Dat Bike'), findsOneWidget);
+      final downloadBtn = find.text('Tải về máy').first;
+      await tester.ensureVisible(downloadBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(downloadBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Đã tải sẵn'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('BleController.tryReserveAndroidScanSlot caps active scans at 3 per 30s', () {
+      final container = ProviderContainer(
+        overrides: [
+          bleProvider.overrideWith(
+            () => _TestBleController(const BleState(phase: BlePhase.idle)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final ctrl = container.read(bleProvider.notifier);
+      final t0 = DateTime(2026, 12, 27, 8, 0, 0);
+      expect(ctrl.tryReserveAndroidScanSlot(now: t0), isTrue);
+      expect(ctrl.tryReserveAndroidScanSlot(now: t0.add(const Duration(seconds: 5))), isTrue);
+      expect(ctrl.tryReserveAndroidScanSlot(now: t0.add(const Duration(seconds: 10))), isTrue);
+      // Lần thứ 4 trong vòng 30s phải bị chặn để không chạm Android 5-scan/30s throttle
+      expect(ctrl.tryReserveAndroidScanSlot(now: t0.add(const Duration(seconds: 15))), isFalse);
+      // Qua mốc 30s kể từ lần đầu -> nhả slot
+      expect(ctrl.tryReserveAndroidScanSlot(now: t0.add(const Duration(seconds: 31))), isTrue);
     });
   });
 }

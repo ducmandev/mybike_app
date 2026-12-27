@@ -239,6 +239,16 @@ class BoardFirmware {
   }
 }
 
+/// Nguồn dữ liệu danh mục bản phát hành firmware.
+enum FirmwareCatalogSource {
+  /// Lấy trực tiếp từ API `https://vms.dat.bike/api/v1/firmware`.
+  vmsApi,
+
+  /// Dùng danh mục chính hãng đã xác minh (tải trực tiếp file gốc từ S3 Dat Bike)
+  /// khi API `vms.dat.bike` yêu cầu phiên đăng nhập (`HTTP 401/403`).
+  officialS3Catalog,
+}
+
 /// Thông tin bản phát hành firmware từ `GET https://vms.dat.bike/api/v1/firmware`.
 class FirmwareRelease {
   final String version;
@@ -246,6 +256,8 @@ class FirmwareRelease {
   final bool isBeta;
   final bool isDev;
   final Map<String, BoardFirmware> firmwares;
+  final FirmwareCatalogSource source;
+  final String? sourceNotice;
 
   const FirmwareRelease({
     required this.version,
@@ -253,7 +265,14 @@ class FirmwareRelease {
     this.isBeta = false,
     this.isDev = false,
     required this.firmwares,
+    this.source = FirmwareCatalogSource.vmsApi,
+    this.sourceNotice,
   });
+
+  /// Ghi chú phát hành đã làm sạch thẻ HTML `<br>` để hiển thị tự nhiên trên UI.
+  String get displayReleaseNote => releaseNote
+      .replaceAll(RegExp(r'<br\s*/?>\s*\n?', caseSensitive: false), '\n')
+      .trim();
 
   /// Tra cứu [BoardFirmware] theo [OtaBoardTarget].
   BoardFirmware? firmwareFor(OtaBoardTarget target) => firmwares[target.apiKey];
@@ -262,6 +281,8 @@ class FirmwareRelease {
     Map<String, dynamic> json, {
     bool isBeta = false,
     bool isDev = false,
+    FirmwareCatalogSource source = FirmwareCatalogSource.vmsApi,
+    String? sourceNotice,
   }) {
     final rawFirmwares = json['firmwares'];
     final parsed = <String, BoardFirmware>{};
@@ -285,6 +306,8 @@ class FirmwareRelease {
       isBeta: isBeta,
       isDev: isDev,
       firmwares: Map.unmodifiable(parsed),
+      source: source,
+      sourceNotice: sourceNotice,
     );
   }
 }

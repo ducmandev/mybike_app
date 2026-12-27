@@ -544,7 +544,63 @@ void main() {
       expect(requestedUris.last.toString(), 'https://vms.dat.bike/api/v1/firmware?beta=1&dev=true');
       expect(relBetaDev.isBeta, isTrue);
       expect(relBetaDev.isDev, isTrue);
+      expect(relBetaDev.source, FirmwareCatalogSource.vmsApi);
       expect(clients.last.closed, isTrue);
+    });
+
+    test('fetchLatest tự chuyển sang danh mục S3 chính hãng khi vms.dat.bike trả HTTP 401', () async {
+      final receivedHeaders = <Map<String, String>>[];
+      final clients = <_TrackingClient>[];
+      final service = OtaService(
+        cacheDirProvider: () async => tempDir,
+        clientFactory: () {
+          final client = _TrackingClient(
+            MockClient((req) async {
+              receivedHeaders.add(Map<String, String>.from(req.headers));
+              return http.Response('', 401);
+            }),
+          );
+          clients.add(client);
+          return client;
+        },
+      );
+
+      // Prod -> v1.15.0 S3 chính hãng
+      final prodRel = await service.fetchLatest(beta: false, dev: false);
+      expect(prodRel.source, FirmwareCatalogSource.officialS3Catalog);
+      expect(prodRel.version, '1.15.0');
+      expect(prodRel.sourceNotice, contains('HTTP 401'));
+      expect(
+        prodRel.firmwareFor(OtaBoardTarget.vcu)?.location,
+        'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/vcu-1.15.0-0305204.bin',
+      );
+      expect(prodRel.firmwareFor(OtaBoardTarget.bms)?.shortHash7, 'e701bbe');
+      expect(prodRel.firmwareFor(OtaBoardTarget.controller)?.fileExtension, '.zip');
+
+      // Beta -> v1.14.1 S3 chính hãng
+      final betaRel = await service.fetchLatest(beta: true, dev: false);
+      expect(betaRel.source, FirmwareCatalogSource.officialS3Catalog);
+      expect(betaRel.version, '1.14.1');
+      expect(betaRel.isBeta, isTrue);
+
+      // Dev -> v1.14.0 S3 chính hãng
+      final devRel = await service.fetchLatest(beta: false, dev: true);
+      expect(devRel.source, FirmwareCatalogSource.officialS3Catalog);
+      expect(devRel.version, '1.14.0');
+      expect(devRel.isDev, isTrue);
+
+      // Có truyền sessionToken -> gửi kèm Cookie SESSION_TOKEN
+      await service.fetchLatest(sessionToken: 'tok_abc123');
+      expect(receivedHeaders.last['Cookie'], 'SESSION_TOKEN=tok_abc123');
+
+      // Tắt fallback -> ném OtaException với statusCode 401
+      await expectLater(
+        () => service.fetchLatest(allowS3CatalogFallback: false),
+        throwsA(
+          isA<OtaException>().having((e) => e.statusCode, 'statusCode', 401),
+        ),
+      );
+      expect(clients.every((c) => c.closed), isTrue);
     });
 
     test('downloadBoard giữ .bin, xác minh ESP-IDF SHA-256, xóa tệp khi hỏng, và giữ nguyên .zip không giải nén', () async {

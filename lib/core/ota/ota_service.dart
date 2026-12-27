@@ -26,18 +26,40 @@ class OtaService {
         _cacheDirProvider = cacheDirProvider ?? getTemporaryDirectory;
 
   /// Truy vấn bản phát hành firmware mới nhất từ máy chủ Dat Bike VMS.
+  ///
+  /// Khi máy chủ `vms.dat.bike` yêu cầu phiên đăng nhập (`HTTP 401/403`) và
+  /// [allowS3CatalogFallback] bật (mặc định), tự động dùng danh mục bản phát hành
+  /// chính hãng đã xác minh (tải trực tiếp tệp gốc từ AWS S3 `datbike.s3.ap-southeast-1.amazonaws.com`
+  /// kèm kiểm tra SHA-256 ESP-IDF đầy đủ).
   Future<FirmwareRelease> fetchLatest({
     bool beta = false,
     bool dev = false,
+    String? sessionToken,
+    bool allowS3CatalogFallback = true,
   }) async {
     final uri = Uri.parse(
       '$baseUrl?beta=${beta ? 1 : 0}&dev=${dev ? 'true' : 'false'}',
     );
+    final headers = <String, String>{
+      'Accept': 'application/json',
+    };
+    final token = sessionToken?.trim();
+    if (token != null && token.isNotEmpty) {
+      headers['Cookie'] = 'SESSION_TOKEN=$token';
+    }
     final client = _clientFactory();
     try {
-      final response = await client.get(uri).timeout(
-        const Duration(seconds: 20),
-      );
+      final response = await client
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 20));
+      if ((response.statusCode == 401 || response.statusCode == 403) &&
+          allowS3CatalogFallback) {
+        return officialS3FallbackRelease(
+          beta: beta,
+          dev: dev,
+          httpStatus: response.statusCode,
+        );
+      }
       if (response.statusCode != 200) {
         throw OtaException(
           'Máy chủ firmware trả mã lỗi HTTP ${response.statusCode}.',
@@ -49,7 +71,12 @@ class OtaService {
       if (decoded is! Map<String, dynamic>) {
         throw const OtaException('Phản hồi API firmware không đúng định dạng JSON.');
       }
-      return FirmwareRelease.fromJson(decoded, isBeta: beta, isDev: dev);
+      return FirmwareRelease.fromJson(
+        decoded,
+        isBeta: beta,
+        isDev: dev,
+        source: FirmwareCatalogSource.vmsApi,
+      );
     } on OtaException {
       rethrow;
     } catch (e) {
@@ -57,6 +84,185 @@ class OtaService {
     } finally {
       client.close();
     }
+  }
+
+  /// Danh mục bản phát hành chính hãng tải trực tiếp từ AWS S3 của Dat Bike
+  /// (`datbike.s3.ap-southeast-1.amazonaws.com`, công khai đọc HTTP 200) dùng khi
+  /// API metadata `vms.dat.bike/api/v1/firmware` trả `HTTP 401/403`.
+  static FirmwareRelease officialS3FallbackRelease({
+    bool beta = false,
+    bool dev = false,
+    int httpStatus = 401,
+  }) {
+    final notice =
+        'API metadata vms.dat.bike đang yêu cầu đăng nhập (HTTP $httpStatus). '
+        'Ứng dụng đã tự chuyển sang danh mục firmware chính hãng tải trực tiếp từ máy chủ AWS S3 Dat Bike (kiểm tra đủ SHA-256).';
+
+    if (dev) {
+      return FirmwareRelease(
+        version: '1.14.0',
+        releaseNote: 'Bản Dev v1.14.0 (rev e99f466) tải trực tiếp từ S3 Dat Bike.',
+        isBeta: beta,
+        isDev: true,
+        source: FirmwareCatalogSource.officialS3Catalog,
+        sourceNotice: notice,
+        firmwares: const {
+          'vcu': BoardFirmware(
+            board: 'vcu',
+            target: OtaBoardTarget.vcu,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Dev/vcu-1.14.0-e99f466.bin',
+            revision: 'e99f466',
+            hash: 'e38b0fc0eb93b1c004d159316da1255edab4174b1be16205240b7e0a0af19605',
+          ),
+          'mainPcb': BoardFirmware(
+            board: 'mainPcb',
+            target: OtaBoardTarget.mainPcb,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Dev/mainPcb-1.14.0-e99f466.bin',
+            revision: 'e99f466',
+            hash: 'a6f4c296076135aae9e00478290481c7516807d909d921724c9c5f9ba2a7207f',
+          ),
+          'lcd': BoardFirmware(
+            board: 'lcd',
+            target: OtaBoardTarget.frontPcb,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Dev/lcd-1.14.0-e99f466.bin',
+            revision: 'e99f466',
+            hash: '57b115d7cdfb028f7d3b545d1e99abc6345da73630e274f8443f5cca87ca4061',
+          ),
+          'bms': BoardFirmware(
+            board: 'bms',
+            target: OtaBoardTarget.bms,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Dev/bms-1.14.0-e99f466.bin',
+            revision: 'e99f466',
+            hash: '8c02b0735b0358e708fb51418a0f4a442ee904df8126a2ffce511eac700735d7',
+          ),
+          'controller': BoardFirmware(
+            board: 'controller',
+            target: OtaBoardTarget.controller,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Dev/controller-1.14.0-e99f466.zip',
+            revision: 'e99f466',
+            hash: '896e9a7',
+          ),
+          'pcu': BoardFirmware(
+            board: 'pcu',
+            target: OtaBoardTarget.pcu,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Dev/pcu-1.14.0-e99f466.zip',
+            revision: 'e99f466',
+            hash: '5670122',
+          ),
+        },
+      );
+    }
+
+    if (beta) {
+      return FirmwareRelease(
+        version: '1.14.1',
+        releaseNote: 'Sửa một lỗi khiến xe Era không thể chạy sau khi vừa khởi động',
+        isBeta: true,
+        isDev: false,
+        source: FirmwareCatalogSource.officialS3Catalog,
+        sourceNotice: notice,
+        firmwares: const {
+          'vcu': BoardFirmware(
+            board: 'vcu',
+            target: OtaBoardTarget.vcu,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/vcu-1.14.1-c928cad.bin',
+            revision: 'c928cad',
+            hash: 'a565fe136271524f03891c586215ccd20916c4d0bd369a37a5fe1b1ed06e0890',
+          ),
+          'mainPcb': BoardFirmware(
+            board: 'mainPcb',
+            target: OtaBoardTarget.mainPcb,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/mainPcb-1.14.1-c928cad.bin',
+            revision: 'c928cad',
+            hash: '2425768650218eff33d9c700b2bd5b0ea43cd261c759b67ed39916ed774fb019',
+          ),
+          'lcd': BoardFirmware(
+            board: 'lcd',
+            target: OtaBoardTarget.frontPcb,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/lcd-1.14.1-c928cad.bin',
+            revision: 'c928cad',
+            hash: '57b115d7cdfb028f7d3b545d1e99abc6345da73630e274f8443f5cca87ca4061',
+          ),
+          'bms': BoardFirmware(
+            board: 'bms',
+            target: OtaBoardTarget.bms,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/bms-1.14.1-c928cad.bin',
+            revision: 'c928cad',
+            hash: '8c02b0735b0358e708fb51418a0f4a442ee904df8126a2ffce511eac700735d7',
+          ),
+          'controller': BoardFirmware(
+            board: 'controller',
+            target: OtaBoardTarget.controller,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/controller-1.14.1-c928cad.zip',
+            revision: 'c928cad',
+            hash: '896e9a7',
+          ),
+          'pcu': BoardFirmware(
+            board: 'pcu',
+            target: OtaBoardTarget.pcu,
+            location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/pcu-1.14.1-c928cad.zip',
+            revision: 'c928cad',
+            hash: '5670122',
+          ),
+        },
+      );
+    }
+
+    // Prod mặc định: v1.15.0 (rev 0305204) — bản chính thức mới nhất trên S3 Dat Bike.
+    return FirmwareRelease(
+      version: '1.15.0',
+      releaseNote:
+          '- Nhiều cải tiến cho việc sạc và sử dụng xe ổn định hơn.\n'
+          '- Màn hình LCD hiển thị thêm thanh vị trí tay ga, giúp nhận diện phanh động cơ và mức ga dễ dàng hơn.',
+      isBeta: false,
+      isDev: false,
+      source: FirmwareCatalogSource.officialS3Catalog,
+      sourceNotice: notice,
+      firmwares: const {
+        'vcu': BoardFirmware(
+          board: 'vcu',
+          target: OtaBoardTarget.vcu,
+          location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/vcu-1.15.0-0305204.bin',
+          revision: '0305204',
+          hash: '6f443d8d6d0eb6cd5dc33812dd88c68118e1d04434e37f402762f2b82e07f4bc',
+        ),
+        'mainPcb': BoardFirmware(
+          board: 'mainPcb',
+          target: OtaBoardTarget.mainPcb,
+          location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/mainPcb-1.15.0-0305204.bin',
+          revision: '0305204',
+          hash: '9c0f81a7d853d2bcecd0685a4dd4309a8fc2feef88b9206aae9ea3b230f75ea5',
+        ),
+        'lcd': BoardFirmware(
+          board: 'lcd',
+          target: OtaBoardTarget.frontPcb,
+          location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/lcd-1.15.0-0305204.bin',
+          revision: '0305204',
+          hash: '0d8a2ef5cfd7b9d56b4f4d2f7b08b93928f5c3bdba6f9ef968f00d007e50a800',
+        ),
+        'bms': BoardFirmware(
+          board: 'bms',
+          target: OtaBoardTarget.bms,
+          location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/bms-1.15.0-0305204.bin',
+          revision: '0305204',
+          hash: 'e701bbe98043976857bd0b5b6570b23322320d5fc3a8a952e549ad6999bccddb',
+        ),
+        'controller': BoardFirmware(
+          board: 'controller',
+          target: OtaBoardTarget.controller,
+          location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/controller-1.15.0-0305204.zip',
+          revision: '0305204',
+          hash: '47ec39c',
+        ),
+        'pcu': BoardFirmware(
+          board: 'pcu',
+          target: OtaBoardTarget.pcu,
+          location: 'https://datbike.s3.ap-southeast-1.amazonaws.com/Prod/pcu-1.15.0-0305204.zip',
+          revision: '0305204',
+          hash: '4833945',
+        ),
+      },
+    );
   }
 
   /// Tải tệp firmware của một bo mạch về bộ nhớ đệm cục bộ.

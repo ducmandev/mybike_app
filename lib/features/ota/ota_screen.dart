@@ -71,6 +71,9 @@ class _OtaScreenState extends ConsumerState<OtaScreen> {
   bool _isCheckingCloud = false;
   FirmwareRelease? _release;
   String? _cloudError;
+  OtaBoardTarget? _downloadingBoard;
+  double? _downloadingProgress;
+  final Map<OtaBoardTarget, File> _downloadedBoardFiles = <OtaBoardTarget, File>{};
 
   // Trạng thái Local OTA
   File? _selectedFile;
@@ -267,12 +270,61 @@ class _OtaScreenState extends ConsumerState<OtaScreen> {
       );
       if (!mounted) return;
       setState(() => _release = release);
-      _showSnack('Đã tải thông tin bản phát hành v${release.version}.');
+      final sourceLabel = release.source == FirmwareCatalogSource.officialS3Catalog
+          ? ' (từ S3 Dat Bike)'
+          : '';
+      _showSnack('Đã tải thông tin bản phát hành v${release.version}$sourceLabel.');
     } catch (e) {
       if (!mounted) return;
       setState(() => _cloudError = 'Không thể kiểm tra bản mới từ vms.dat.bike: $e');
     } finally {
       if (mounted) setState(() => _isCheckingCloud = false);
+    }
+  }
+
+  Future<void> _downloadCloudBoardOnly(
+    OtaBoardTarget target,
+    BoardFirmware remoteFw,
+  ) async {
+    if (_isUploading || _downloadingBoard != null) return;
+    setState(() {
+      _downloadingBoard = target;
+      _downloadingProgress = 0.0;
+    });
+    try {
+      final file = await _otaService.downloadBoard(
+        remoteFw,
+        onProgress: (received, total) {
+          if (!mounted) return;
+          setState(() {
+            _downloadingProgress =
+                total > 0 ? (received / total).clamp(0.0, 1.0) : null;
+          });
+        },
+      );
+      if (!mounted) return;
+      final sizeBytes = file.existsSync() ? file.lengthSync() : 0;
+      setState(() {
+        _downloadedBoardFiles[target] = file;
+        // Sẵn sàng chuyển sang tab File cục bộ nếu người dùng muốn nạp ngay sau khi tải
+        _selectedFile = file;
+        _selectedFileSizeBytes = sizeBytes;
+        _selectedLocalTarget = target;
+        _autoDetectedTarget = target;
+      });
+      _showSnack(
+        'Đã tải & xác minh ${target.displayName} (${_formatBytes(sizeBytes)}): ${_basename(file.path)}',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('Tải ${target.displayName} thất bại: $e', isError: true);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _downloadingBoard = null;
+          _downloadingProgress = null;
+        });
+      }
     }
   }
 
@@ -1250,7 +1302,15 @@ class _OtaScreenState extends ConsumerState<OtaScreen> {
                     ),
                   ],
                 ),
-                if (release.releaseNote.trim().isNotEmpty) ...[
+                if (release.sourceNotice != null &&
+                    release.sourceNotice!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  NoticeBanner(
+                    color: AppColors.primary,
+                    text: release.sourceNotice!.trim(),
+                  ),
+                ],
+                if (release.displayReleaseNote.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Container(
                     width: double.infinity,
@@ -1261,7 +1321,7 @@ class _OtaScreenState extends ConsumerState<OtaScreen> {
                       border: Border.all(color: pal.border),
                     ),
                     child: Text(
-                      release.releaseNote.trim(),
+                      release.displayReleaseNote,
                       style: AppTypography.bodySm(color: pal.textDim)
                           .copyWith(height: 1.45),
                     ),
@@ -1452,28 +1512,80 @@ class _OtaScreenState extends ConsumerState<OtaScreen> {
           ),
           if (hasRemote) ...[
             const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  side: BorderSide(
-                    color: canFlash
-                        ? AppColors.primary.withValues(alpha: 0.35)
-                        : pal.borderBright,
-                  ),
-                ),
-                onPressed: canFlash ? () => _startCloudFlash([target]) : null,
-                icon: const Icon(Icons.upload_rounded, size: 15),
-                label: Text(
-                  upToDate ? 'Nạp lại bo này' : 'Nạp bo này',
-                  style: AppTypography.labelSm(
-                    color: canFlash ? AppColors.primary : pal.textMuted,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
+            Builder(
+              builder: (context) {
+                final isThisDownloading = _downloadingBoard == target;
+                final hasCached = _downloadedBoardFiles.containsKey(target);
+                final pctLabel = isThisDownloading
+                    ? (_downloadingProgress != null
+                        ? 'Đang tải ${(_downloadingProgress! * 100).round()}%...'
+                        : 'Đang tải...')
+                    : (hasCached ? 'Đã tải sẵn' : 'Tải về máy');
+                return Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        side: BorderSide(
+                          color: hasCached
+                              ? AppColors.tertiary.withValues(alpha: 0.45)
+                              : pal.borderBright,
+                        ),
+                      ),
+                      onPressed: (_isUploading || _downloadingBoard != null)
+                          ? null
+                          : () => _downloadCloudBoardOnly(target, remoteFw),
+                      icon: isThisDownloading
+                          ? const SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
+                                color: AppColors.primary,
+                              ),
+                            )
+                          : Icon(
+                              hasCached
+                                  ? Icons.download_done_rounded
+                                  : Icons.download_rounded,
+                              size: 15,
+                              color: hasCached ? AppColors.tertiary : pal.textPrimary,
+                            ),
+                      label: Text(
+                        pctLabel,
+                        style: AppTypography.labelSm(
+                          color: hasCached ? AppColors.tertiary : pal.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        side: BorderSide(
+                          color: canFlash
+                              ? AppColors.primary.withValues(alpha: 0.35)
+                              : pal.borderBright,
+                        ),
+                      ),
+                      onPressed: canFlash ? () => _startCloudFlash([target]) : null,
+                      icon: const Icon(Icons.upload_rounded, size: 15),
+                      label: Text(
+                        upToDate ? 'Nạp lại bo này' : 'Nạp bo này',
+                        style: AppTypography.labelSm(
+                          color: canFlash ? AppColors.primary : pal.textMuted,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ],
         ],
