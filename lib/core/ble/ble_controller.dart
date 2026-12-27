@@ -511,6 +511,7 @@ class BleController extends Notifier<BleState> {
   BluetoothAdapterState? _lastAdapterState;
   Timer? _adapterResumeTimer;
   Timer? _reconnectTimer;
+  int _connectGeneration = 0;
   final List<DateTime> _recentAndroidScanStarts = <DateTime>[];
   Completer<void>? _passiveConnectCancel;
   BluetoothDevice? _passiveConnectDevice;
@@ -705,11 +706,12 @@ class BleController extends Notifier<BleState> {
             prev != null &&
             prev != BluetoothAdapterState.on) {
           BleLogger.instance.event('bt_adapter_on', {'prev': prev.name});
+          _cancelReconnect();
           _reconnectAttempts = 0;
           _failStreak = 0;
           _recentAndroidScanStarts.clear();
           _adapterResumeTimer?.cancel();
-          _adapterResumeTimer = Timer(const Duration(milliseconds: 1200), () {
+          _adapterResumeTimer = Timer(const Duration(milliseconds: 1500), () async {
             if (!ref.mounted) return;
             if (_manualDisconnect ||
                 !state.autoReconnect ||
@@ -717,9 +719,9 @@ class BleController extends Notifier<BleState> {
                 state.activeBikeId!.isEmpty) {
               return;
             }
-            if (state.phase != BlePhase.connected) {
-              unawaited(tryRestoreLastBike());
-            }
+            await _waitForEstablishIdle();
+            if (!ref.mounted || state.phase == BlePhase.connected) return;
+            unawaited(tryRestoreLastBike());
           });
         }
       });
@@ -2634,6 +2636,13 @@ class BleController extends Notifier<BleState> {
     Duration timeout = const Duration(seconds: 12),
     bool isBackgroundReconnect = false,
   }) async {
+    final gen = _connectGeneration;
+    void checkCancelled() {
+      if (gen != _connectGeneration || _manualDisconnect) {
+        throw Exception('Đã hủy tiến trình kết nối cũ');
+      }
+    }
+
     BluetoothDevice targetDevice = device;
     final targetIdLower = device.remoteId.str.toLowerCase();
     var isBonded = false;
@@ -2654,6 +2663,7 @@ class BleController extends Notifier<BleState> {
         throw Exception('Bluetooth đang tắt');
       }
     }
+    checkCancelled();
 
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
       try {
@@ -2737,18 +2747,19 @@ class BleController extends Notifier<BleState> {
     }
 
     // 2. Chiến lược lai (Hybrid) cho Android:
-    //    - Pha A: Quét chủ động 3.5s trên 1M Legacy PHY (đúng chuẩn quảng bá của ESP32-S3 Dat Bike,
-    //      không yêu cầu Location Services trên Android 12+ nhờ neverForLocation, chống scan throttle <=3/30s).
-    //      Nếu thấy xe -> dừng quét, nghỉ 250ms, connect trực tiếp (autoConnect: false) -> vào < 1.5s!
+    //    - Pha A: Quét chủ động 3.5s có ScanFilter (OR giữa remoteId + Dat Bike Auth/Info Service UUIDs)
+    //      trên 1M Legacy PHY. Bắt buộc có ScanFilter để Android 8.1+ KHÔNG chặn scan khi tắt màn hình
+    //      và vẫn nhận diện được xe nếu đổi MAC (RPA).
     //    - Pha B: Nếu scan miss -> THỬ KẾT NỐI TRỰC TIẾP NGẮN (autoConnect: false, 7s) trước
     //      (cực quan trọng sau khi tắt/mở lại Bluetooth trên Samsung/Xiaomi/OPPO vì bảng whitelist
     //      của autoConnect: true bị xóa sạch sau khi reset adapter!).
-    //    - Pha C: Nếu kết nối trực tiếp vẫn timeout -> chuyển sang Android passive autoConnect: true (18s)
-    //      để bắt dính ngay khoảnh khắc xe thức dậy hoặc đi vào tầm phủ sóng.
+    //    - Pha C: Nếu kết nối trực tiếp vẫn timeout -> chuyển sang Android passive autoConnect: true (18s).
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      checkCancelled();
       BluetoothDevice? scannedDevice;
       int? scannedRssi;
       final seenDeviceIds = <String>{};
+      final datBikeSeen = <Map<String, Object?>>[];
 
       if (!FlutterBluePlus.isScanningNow && tryReserveAndroidScanSlot()) {
         StreamSubscription<List<ScanResult>>? scanSub;
@@ -2758,16 +2769,31 @@ class BleController extends Notifier<BleState> {
             for (final r in results) {
               final rId = r.device.remoteId.str.toLowerCase();
               seenDeviceIds.add(rId);
+              final hasDatBikeUuid = r.advertisementData.serviceUuids.any((u) {
+                final s = u.str128.toLowerCase();
+                return s == Gatt.authService || s == Gatt.infoService;
+              });
               if (rId == targetIdLower) {
                 if (!completer.isCompleted) {
                   completer.complete(r);
                 }
                 break;
+              } else if (hasDatBikeUuid && datBikeSeen.length < 3) {
+                datBikeSeen.add({
+                  'id': r.device.remoteId.str,
+                  'name': r.advertisementData.advName,
+                  'rssi': r.rssi,
+                });
               }
             }
           });
           final sdkInt = BlePermissions.detectAndroidSdkInt();
           await FlutterBluePlus.startScan(
+            withRemoteIds: [targetDevice.remoteId.str],
+            withServices: [
+              Guid(Gatt.authService),
+              Guid(Gatt.infoService),
+            ],
             timeout: const Duration(milliseconds: 3500),
             androidScanMode: AndroidScanMode.lowLatency,
             androidLegacy: true,
@@ -2792,6 +2818,7 @@ class BleController extends Notifier<BleState> {
               'bonded': isBonded,
               'seen_total': seenDeviceIds.length,
               'sys_count': systemDevicesCount,
+              if (datBikeSeen.isNotEmpty) 'other_datbike_seen': datBikeSeen,
             });
           }
         } catch (e) {
@@ -2807,6 +2834,7 @@ class BleController extends Notifier<BleState> {
           await Future<void>.delayed(_androidPostScanSettle);
         }
       }
+      checkCancelled();
 
       if (scannedDevice != null) {
         final directDev = scannedDevice;
@@ -2819,6 +2847,7 @@ class BleController extends Notifier<BleState> {
           );
           return directDev;
         } catch (e) {
+          checkCancelled();
           if (!isBackgroundReconnect) rethrow;
           BleLogger.instance.event('direct_connect_fallback_passive', {
             'device_id': directDev.remoteId.str,
@@ -2830,6 +2859,7 @@ class BleController extends Notifier<BleState> {
       // Pha B: Khi scan không thấy (đặc biệt sau khi tắt/bật lại Bluetooth khiến BLE cache/whitelist
       // bị xóa trắng) — thử 1 nhịp kết nối trực tiếp ngắn (7s, autoConnect: false) để đánh thức
       // Android controller trước khi rơi xuống chờ thụ động.
+      checkCancelled();
       BleLogger.instance.event('connect_direct_probe_start', {
         'device_id': targetDevice.remoteId.str,
         'bonded': isBonded,
@@ -2847,6 +2877,7 @@ class BleController extends Notifier<BleState> {
         });
         return targetDevice;
       } catch (e) {
+        checkCancelled();
         BleLogger.instance.event('connect_direct_probe_miss', {
           'device_id': targetDevice.remoteId.str,
           'error': '$e',
@@ -2856,6 +2887,7 @@ class BleController extends Notifier<BleState> {
       }
 
       // Pha C: Chờ thụ động bằng autoConnect: true (18s) để bắt ngay khi xe bật quảng bá trở lại
+      checkCancelled();
       await _connectAndroidPassiveAutoConnect(
         targetDevice,
         window: isBackgroundReconnect
@@ -5347,8 +5379,16 @@ class BleController extends Notifier<BleState> {
     _reconnectTimer = Timer(Duration(seconds: delay), () async {
       _reconnectPending = false;
       if (_manualDisconnect || (!state.continuousScan && _reconnectAttempts > maxAttempts)) return;
+      // Nếu một tiến trình _establish khác đang chạy (vd vừa bật lại Bluetooth), tuyệt đối
+      // không đếm lỗi giả hay đốt số lần retry — chờ luồng đang chạy tự xử lý.
+      if (_establishBusy) {
+        BleLogger.instance.event('reconnect_deferred_busy', {'attempt': _reconnectAttempts});
+        return;
+      }
+      final runGen = _connectGeneration;
       try {
         final ok = await _establish(device, isBackgroundReconnect: true);
+        if (runGen != _connectGeneration) return;
         if (ok && state.isAuthorized) {
           BleLogger.instance.event('reconnected', {'attempt': _reconnectAttempts});
           _reconnectAttempts = 0;
@@ -5369,6 +5409,7 @@ class BleController extends Notifier<BleState> {
           throw Exception('Bắt tay phiên xe chưa hoàn tất');
         }
       } catch (e) {
+        if (runGen != _connectGeneration || _manualDisconnect) return;
         BleLogger.instance.event('reconnect_failed', {'attempt': _reconnectAttempts, 'error': '$e'});
         _failStreak++;
         if (_failStreak == 2) {
@@ -5385,6 +5426,7 @@ class BleController extends Notifier<BleState> {
   }
 
   void _cancelReconnect() {
+    _connectGeneration++;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectPending = false;
@@ -5398,6 +5440,7 @@ class BleController extends Notifier<BleState> {
 
   /// Tạm dừng hẹn giờ tự kết nối lại khi người dùng đang mở màn hình Quét thủ công.
   void pauseAutoReconnectForScan() {
+    _connectGeneration++;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectPending = false;
