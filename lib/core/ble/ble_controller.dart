@@ -507,6 +507,9 @@ class BleController extends Notifier<BleState> {
 
   StreamSubscription? _connSub;
   StreamSubscription? _notifySub;
+  StreamSubscription<BluetoothAdapterState>? _adapterStateSub;
+  BluetoothAdapterState? _lastAdapterState;
+  Timer? _adapterResumeTimer;
   Timer? _reconnectTimer;
   final List<DateTime> _recentAndroidScanStarts = <DateTime>[];
   Completer<void>? _passiveConnectCancel;
@@ -664,8 +667,63 @@ class BleController extends Notifier<BleState> {
   @override
   BleState build() {
     ref.onDispose(_teardown);
+    _watchAdapterState();
     _initSavedBike();
     return const BleState(phase: BlePhase.idle);
+  }
+
+  /// Lắng nghe trạng thái bật/tắt Bluetooth hệ thống:
+  /// - Khi người dùng TẮT Bluetooth: tạm dừng mọi vòng reconnect/passive-connect
+  ///   (không đốt số lần retry vô ích, không để GATT handle bị kẹt).
+  /// - Khi người dùng BẬT LẠI Bluetooth: reset bộ đếm retry + quota scan, chờ 1.2s cho
+  ///   BLE stack Android/iOS khởi tạo xong rồi tự động kết nối lại xe ngay lập tức.
+  void _watchAdapterState() {
+    if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) return;
+    _adapterStateSub?.cancel();
+    try {
+      _adapterStateSub = FlutterBluePlus.adapterState.listen((adapterState) {
+        final prev = _lastAdapterState;
+        _lastAdapterState = adapterState;
+
+        if (adapterState == BluetoothAdapterState.off ||
+            adapterState == BluetoothAdapterState.turningOff) {
+          _adapterResumeTimer?.cancel();
+          _adapterResumeTimer = null;
+          _cancelReconnect();
+          BleLogger.instance.event('bt_adapter_off', {'state': adapterState.name});
+          if (ref.mounted && state.activeBikeId != null) {
+            state = state.copyWith(
+              phase: BlePhase.disconnected,
+              isAuthorized: false,
+              message: 'Bluetooth đang tắt — sẽ tự kết nối lại ngay khi bạn bật Bluetooth.',
+            );
+          }
+          return;
+        }
+
+        if (adapterState == BluetoothAdapterState.on &&
+            prev != null &&
+            prev != BluetoothAdapterState.on) {
+          BleLogger.instance.event('bt_adapter_on', {'prev': prev.name});
+          _reconnectAttempts = 0;
+          _failStreak = 0;
+          _recentAndroidScanStarts.clear();
+          _adapterResumeTimer?.cancel();
+          _adapterResumeTimer = Timer(const Duration(milliseconds: 1200), () {
+            if (!ref.mounted) return;
+            if (_manualDisconnect ||
+                !state.autoReconnect ||
+                state.activeBikeId == null ||
+                state.activeBikeId!.isEmpty) {
+              return;
+            }
+            if (state.phase != BlePhase.connected) {
+              unawaited(tryRestoreLastBike());
+            }
+          });
+        }
+      });
+    } catch (_) {}
   }
 
   void _initSavedBike() async {
@@ -2311,6 +2369,7 @@ class BleController extends Notifier<BleState> {
     _dashboardFailStreak = 0;
     _resetProximitySession();
     _cancelReconnect();
+    await _waitForEstablishIdle();
     final resolvedModel = BikeModel.resolve(
       deviceName: name ?? (device.platformName.isNotEmpty ? device.platformName : device.advName),
       modelString: state.bikeModelCode,
@@ -2431,6 +2490,15 @@ class BleController extends Notifier<BleState> {
     }
   }
 
+  /// Chờ ngắn tối đa 600ms để luồng `_establish` cũ thoát sạch `finally` sau khi vừa hủy passive-connect.
+  Future<void> _waitForEstablishIdle() async {
+    var waited = 0;
+    while (_establishBusy && waited < 600) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      waited += 50;
+    }
+  }
+
   /// Giới hạn số lần gọi `startScan` trên Android trong cửa sổ 30 giây (tối đa 3 lần)
   /// để tránh chạm ngưỡng Android Scan Throttle (5 lần / 30 giây bị OS chặn ngầm).
   @visibleForTesting
@@ -2458,7 +2526,7 @@ class BleController extends Notifier<BleState> {
     _passiveConnectDevice = null;
     if (dev != null) {
       unawaited(
-        dev.disconnect(queue: false, androidDelay: 0).catchError((_) {}),
+        dev.disconnect(queue: false, androidDelay: 500).catchError((_) {}),
       );
     }
   }
@@ -2474,6 +2542,9 @@ class BleController extends Notifier<BleState> {
     required bool isBackgroundReconnect,
   }) async {
     if (device.isConnected) return;
+    if (FlutterBluePlus.adapterStateNow != BluetoothAdapterState.on) {
+      throw Exception('Bluetooth đang tắt');
+    }
     _cancelPassiveConnect();
     final cancelCompleter = Completer<void>();
     _passiveConnectCancel = cancelCompleter;
@@ -2531,7 +2602,7 @@ class BleController extends Notifier<BleState> {
       }
 
       try {
-        await device.disconnect(queue: false, androidDelay: 0);
+        await device.disconnect(queue: false, androidDelay: 500);
       } catch (_) {}
 
       if (cancelled) {
@@ -2543,7 +2614,7 @@ class BleController extends Notifier<BleState> {
     } catch (e) {
       if (!device.isConnected) {
         try {
-          await device.disconnect(queue: false, androidDelay: 0);
+          await device.disconnect(queue: false, androidDelay: 500);
         } catch (_) {}
       }
       rethrow;
@@ -2566,6 +2637,23 @@ class BleController extends Notifier<BleState> {
     BluetoothDevice targetDevice = device;
     final targetIdLower = device.remoteId.str.toLowerCase();
     var isBonded = false;
+    var isSystemConnected = false;
+    var systemDevicesCount = 0;
+
+    // 0. Chờ Bluetooth adapter ON trước khi tra thiết bị hệ thống / scan / connect
+    try {
+      var curAdapter = FlutterBluePlus.adapterStateNow;
+      if (curAdapter != BluetoothAdapterState.on) {
+        curAdapter = await FlutterBluePlus.adapterState
+            .where((s) => s == BluetoothAdapterState.on)
+            .first
+            .timeout(const Duration(seconds: 6));
+      }
+    } catch (_) {
+      if (FlutterBluePlus.adapterStateNow != BluetoothAdapterState.on) {
+        throw Exception('Bluetooth đang tắt');
+      }
+    }
 
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
       try {
@@ -2574,27 +2662,46 @@ class BleController extends Notifier<BleState> {
           Guid(Gatt.authService),
           Guid(Gatt.infoService),
         ]);
+        systemDevicesCount = sys.length;
         final sysMatch = sys
             .where((d) => d.remoteId.str.toLowerCase() == targetIdLower)
             .firstOrNull;
         if (sysMatch != null) {
           targetDevice = sysMatch;
+          isSystemConnected = true;
         }
       } catch (_) {}
     } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      // Trên Android: kiểm tra CẢ systemDevices (xe đang nối ở cấp OS bởi app khác / GATT còn sống ->
+      // xe sẽ NGỪNG quảng bá!) LẪN bondedDevices!
+      try {
+        final sys = await FlutterBluePlus.systemDevices(const []);
+        systemDevicesCount = sys.length;
+        final sysMatch = sys
+            .where((d) => d.remoteId.str.toLowerCase() == targetIdLower)
+            .firstOrNull;
+        if (sysMatch != null) {
+          targetDevice = sysMatch;
+          isSystemConnected = true;
+          BleLogger.instance.event('system_device_match', {
+            'device_id': sysMatch.remoteId.str,
+            'platform_name': sysMatch.platformName,
+          });
+        }
+      } catch (_) {}
       try {
         final bonded = await FlutterBluePlus.bondedDevices;
         final bondedMatch = bonded
             .where((d) => d.remoteId.str.toLowerCase() == targetIdLower)
             .firstOrNull;
         if (bondedMatch != null) {
-          targetDevice = bondedMatch;
+          if (!isSystemConnected) targetDevice = bondedMatch;
           isBonded = true;
         }
       } catch (_) {}
     }
 
-    // 1. Kiểm tra nếu thiết bị đã được kết nối ở cấp độ OS (Android/iOS)
+    // 1. Kiểm tra nếu thiết bị đã được kết nối ở cấp độ app hoặc OS
     final alreadyConnected = FlutterBluePlus.connectedDevices
         .where((d) => d.remoteId.str.toLowerCase() == targetIdLower)
         .firstOrNull;
@@ -2604,42 +2711,54 @@ class BleController extends Notifier<BleState> {
       try {
         await targetDevice.connect(
           license: License.nonprofit,
-          timeout: const Duration(seconds: 4),
+          timeout: const Duration(seconds: 5),
           autoConnect: false,
         );
         return targetDevice;
       } catch (_) {}
     }
 
-    // 2. Chờ adapter Bluetooth bật nếu vừa mở app
-    try {
-      if (await FlutterBluePlus.adapterState.first != BluetoothAdapterState.on) {
-        await FlutterBluePlus.adapterState
-            .where((s) => s == BluetoothAdapterState.on)
-            .first
-            .timeout(const Duration(seconds: 4));
+    // Nếu Android báo thiết bị ĐANG kết nối ở cấp hệ thống (systemDevices): gắn thẳng không cần scan!
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android && isSystemConnected) {
+      try {
+        await targetDevice.connect(
+          license: License.nonprofit,
+          timeout: const Duration(seconds: 8),
+          mtu: Gatt.androidMtu,
+          autoConnect: false,
+        );
+        return targetDevice;
+      } catch (e) {
+        BleLogger.instance.event('system_device_connect_err', {
+          'device_id': targetDevice.remoteId.str,
+          'error': '$e',
+        });
       }
-    } catch (_) {}
+    }
 
-    // 3. Chiến lược 2 pha riêng cho Android:
-    //    - Pha A: Quét chủ động 3.5s (không dùng hardware MAC filter dễ miss trên ROM OEM,
-    //      có giới hạn <= 3 lần/30s chống Android Scan Throttle). Nếu thấy xe -> dừng quét,
-    //      nghỉ 250ms cho HCI ổn định rồi connect trực tiếp (autoConnect: false) -> vào < 1.5s!
-    //    - Pha B: Nếu không thấy xe quảng bá hoặc đang tiết kiệm quota scan -> chuyển sang
-    //      Android passive autoConnect: true (25s) thay vì treo mù 10s với autoConnect: false!
+    // 2. Chiến lược lai (Hybrid) cho Android:
+    //    - Pha A: Quét chủ động 3.5s trên 1M Legacy PHY (đúng chuẩn quảng bá của ESP32-S3 Dat Bike,
+    //      không yêu cầu Location Services trên Android 12+ nhờ neverForLocation, chống scan throttle <=3/30s).
+    //      Nếu thấy xe -> dừng quét, nghỉ 250ms, connect trực tiếp (autoConnect: false) -> vào < 1.5s!
+    //    - Pha B: Nếu scan miss -> THỬ KẾT NỐI TRỰC TIẾP NGẮN (autoConnect: false, 7s) trước
+    //      (cực quan trọng sau khi tắt/mở lại Bluetooth trên Samsung/Xiaomi/OPPO vì bảng whitelist
+    //      của autoConnect: true bị xóa sạch sau khi reset adapter!).
+    //    - Pha C: Nếu kết nối trực tiếp vẫn timeout -> chuyển sang Android passive autoConnect: true (18s)
+    //      để bắt dính ngay khoảnh khắc xe thức dậy hoặc đi vào tầm phủ sóng.
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       BluetoothDevice? scannedDevice;
       int? scannedRssi;
-      var scanAttempted = false;
+      final seenDeviceIds = <String>{};
 
       if (!FlutterBluePlus.isScanningNow && tryReserveAndroidScanSlot()) {
-        scanAttempted = true;
         StreamSubscription<List<ScanResult>>? scanSub;
         try {
           final completer = Completer<ScanResult?>();
           scanSub = FlutterBluePlus.scanResults.listen((results) {
             for (final r in results) {
-              if (r.device.remoteId.str.toLowerCase() == targetIdLower) {
+              final rId = r.device.remoteId.str.toLowerCase();
+              seenDeviceIds.add(rId);
+              if (rId == targetIdLower) {
                 if (!completer.isCompleted) {
                   completer.complete(r);
                 }
@@ -2647,9 +2766,12 @@ class BleController extends Notifier<BleState> {
               }
             }
           });
+          final sdkInt = BlePermissions.detectAndroidSdkInt();
           await FlutterBluePlus.startScan(
             timeout: const Duration(milliseconds: 3500),
             androidScanMode: AndroidScanMode.lowLatency,
+            androidLegacy: true,
+            androidCheckLocationServices: sdkInt != null && sdkInt < 31,
           );
           final hit = await completer.future.timeout(
             const Duration(milliseconds: 3500),
@@ -2662,11 +2784,14 @@ class BleController extends Notifier<BleState> {
               'device_id': hit.device.remoteId.str,
               'rssi': scannedRssi,
               'adv_name': hit.advertisementData.advName,
+              'seen_total': seenDeviceIds.length,
             });
           } else {
             BleLogger.instance.event('cache_prime_scan_miss', {
               'device_id': targetDevice.remoteId.str,
               'bonded': isBonded,
+              'seen_total': seenDeviceIds.length,
+              'sys_count': systemDevicesCount,
             });
           }
         } catch (e) {
@@ -2694,10 +2819,6 @@ class BleController extends Notifier<BleState> {
           );
           return directDev;
         } catch (e) {
-          try {
-            await directDev.disconnect(queue: false, androidDelay: 0);
-          } catch (_) {}
-          // Nếu xe vừa biến mất giữa lúc stopScan->connect, rơi xuống passive autoConnect khi reconnect nền
           if (!isBackgroundReconnect) rethrow;
           BleLogger.instance.event('direct_connect_fallback_passive', {
             'device_id': directDev.remoteId.str,
@@ -2706,18 +2827,44 @@ class BleController extends Notifier<BleState> {
         }
       }
 
-      // Không thấy xe trong active scan hoặc đang tiết kiệm quota scan -> dùng passive autoConnect: true
-      if (isBackgroundReconnect || scanAttempted || isBonded) {
-        await _connectAndroidPassiveAutoConnect(
-          targetDevice,
-          window: isBackgroundReconnect
-              ? const Duration(seconds: 25)
-              : const Duration(seconds: 15),
-          isBonded: isBonded,
-          isBackgroundReconnect: isBackgroundReconnect,
+      // Pha B: Khi scan không thấy (đặc biệt sau khi tắt/bật lại Bluetooth khiến BLE cache/whitelist
+      // bị xóa trắng) — thử 1 nhịp kết nối trực tiếp ngắn (7s, autoConnect: false) để đánh thức
+      // Android controller trước khi rơi xuống chờ thụ động.
+      BleLogger.instance.event('connect_direct_probe_start', {
+        'device_id': targetDevice.remoteId.str,
+        'bonded': isBonded,
+        'timeout_s': 7,
+      });
+      try {
+        await targetDevice.connect(
+          license: License.nonprofit,
+          timeout: const Duration(seconds: 7),
+          mtu: Gatt.androidMtu,
+          autoConnect: false,
         );
+        BleLogger.instance.event('connect_direct_probe_hit', {
+          'device_id': targetDevice.remoteId.str,
+        });
         return targetDevice;
+      } catch (e) {
+        BleLogger.instance.event('connect_direct_probe_miss', {
+          'device_id': targetDevice.remoteId.str,
+          'error': '$e',
+        });
+        // Đợi ngắn cho FBP hoàn tất cancel-disconnect sau timeout trước khi mở passive autoConnect
+        await Future<void>.delayed(const Duration(milliseconds: 400));
       }
+
+      // Pha C: Chờ thụ động bằng autoConnect: true (18s) để bắt ngay khi xe bật quảng bá trở lại
+      await _connectAndroidPassiveAutoConnect(
+        targetDevice,
+        window: isBackgroundReconnect
+            ? const Duration(seconds: 18)
+            : const Duration(seconds: 12),
+        isBonded: isBonded,
+        isBackgroundReconnect: isBackgroundReconnect,
+      );
+      return targetDevice;
     }
 
     // 4. Đường kết nối trực tiếp (iOS / fallback)
@@ -5130,6 +5277,20 @@ class BleController extends Notifier<BleState> {
 
   void _scheduleReconnect(BluetoothDevice device) {
     if (_manualDisconnect) return;
+    // Khi Bluetooth đang tắt: dừng hẹn giờ chờ listener _watchAdapterState tự khôi phục khi bật lại
+    if (!kIsWeb &&
+        !Platform.environment.containsKey('FLUTTER_TEST') &&
+        FlutterBluePlus.adapterStateNow != BluetoothAdapterState.on &&
+        FlutterBluePlus.adapterStateNow != BluetoothAdapterState.unknown) {
+      BleLogger.instance.event('reconnect_paused_bt_off', {
+        'adapter_state': FlutterBluePlus.adapterStateNow.name,
+      });
+      state = state.copyWith(
+        phase: BlePhase.disconnected,
+        message: 'Bluetooth đang tắt — sẽ tự kết nối lại ngay khi bạn bật Bluetooth.',
+      );
+      return;
+    }
     // Android/firewall có thể bắn NHIỀU disconnect event cho 1 lần đứt —
     // nếu timer reconnect đang chờ thì bỏ qua event trùng (tránh đếm khống).
     if (_reconnectPending) {
@@ -5310,6 +5471,10 @@ class BleController extends Notifier<BleState> {
 
   void _teardown() {
     _cancelTripLifecycleTimers();
+    _adapterResumeTimer?.cancel();
+    _adapterResumeTimer = null;
+    _adapterStateSub?.cancel();
+    _adapterStateSub = null;
     _cancelReconnect();
     _findBikeTimeoutTimer?.cancel();
     _findBikePeriodicTimer?.cancel();

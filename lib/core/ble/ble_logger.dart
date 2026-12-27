@@ -8,7 +8,7 @@ import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 
 /// Bump mỗi lần build release — để đối chiếu log với code chính xác.
-const appBuild = '20261227a';
+const appBuild = '20261227b';
 
 class BleLogger {
   BleLogger._();

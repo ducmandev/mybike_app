@@ -354,10 +354,14 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
       // 4. Lấy các thiết bị đã kết nối hệ thống / iOS
       await _fetchSystemAndConnectedDevices();
 
-      // 5. Bắt đầu quét BLE
+      // 5. Bắt đầu quét BLE (ưu tiên Legacy 1M PHY chuẩn ESP32-S3 và không bắt buộc bật GPS trên Android 12+)
+      final androidSdk =
+          (!kIsWeb && Platform.isAndroid) ? BlePermissions.detectAndroidSdkInt() : null;
       await FlutterBluePlus.startScan(
         timeout: const Duration(seconds: 15),
         androidScanMode: AndroidScanMode.lowLatency,
+        androidLegacy: true,
+        androidCheckLocationServices: androidSdk != null && androidSdk < 31,
       );
 
       // Làm mới lại danh sách thiết bị hệ thống

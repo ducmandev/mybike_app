@@ -21,7 +21,7 @@ class LogsScreen extends ConsumerStatefulWidget {
 }
 
 class _LogsScreenState extends ConsumerState<LogsScreen> {
-  static const _exportChannel = MethodChannel('vn.datbike/export');
+  static const _exportChannel = MethodChannel('vn.mybike/export');
 
   List<File> _files = [];
   String? _preview;

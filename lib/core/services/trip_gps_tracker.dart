@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/trip_gps_point.dart';
+import 'foreground_service.dart';
 import 'gps_route_snapping_service.dart';
 import 'trip_recording_gate.dart';
 
@@ -88,6 +90,12 @@ class TripGpsTracker {
   static final TripGpsTracker instance = TripGpsTracker._();
 
   StreamSubscription<Position>? _positionSub;
+  Timer? _watchdogTimer;
+  Timer? _streamRestartTimer;
+  int _streamRestartBackoffSec = 2;
+  DateTime? _lastRawGpsEventAt;
+  DateTime? _lastGoodGnssAt;
+  double? _lastGoodGnssAccuracy;
   final List<TripGpsPoint> _recordedPoints = [];
   final StreamController<TripGpsPoint> _pointController = StreamController<TripGpsPoint>.broadcast();
 
@@ -114,6 +122,12 @@ class TripGpsTracker {
 
   // Ngưỡng cấu hình an toàn cho xe máy Dat Bike
   static const double kMaxAcceptableAccuracyMeters = 25.0; // Bỏ qua nếu sai số > 25m
+  static const double kGnssLockAccuracyMeters = 12.0;      // Ngưỡng coi là đã khóa vệ tinh GNSS tốt
+  static const double kDegradedJumpAccuracyMeters = 18.0;  // Sai số mạng/cell suy giảm đột biến sau khi đã có GNSS
+  static const double kDegradedJumpMinDistanceMeters = 20.0;
+  static const int kGnssLockRecentWindowSeconds = 10;
+  static const int kMaxFixAgeSeconds = 8;                  // Bỏ qua điểm cache cũ từ FusedLocation Android (> 8s)
+  static const int kGpsStallRestartSeconds = 15;           // Tự khởi động lại stream nếu treo > 15s khi đang chạy
   static const double kMaxRealisticSpeedKmh = 110.0;       // Vận tốc vật lý tối đa của xe
   static const double kStationarySpeedKmh = 1.0;           // Ngưỡng xem là đang đứng yên
   static const double kStationaryMinDistanceMeters = 6.0;  // Bán kính nhiễu khi đứng yên
@@ -166,6 +180,9 @@ class TripGpsTracker {
     _recordedPoints.clear();
     _lastPointTime = null;
     _lastValidFixAt = null;
+    _lastRawGpsEventAt = null;
+    _lastGoodGnssAt = null;
+    _lastGoodGnssAccuracy = null;
     _lastFilteredPoint = null;
     _lastPersistTime = null;
     _kalmanFilter.reset();
@@ -405,56 +422,38 @@ class TripGpsTracker {
         _kalmanFilter.reset();
       }
 
-      // Hủy stream cũ nếu có
+      // Hủy stream & timer cũ nếu có
+      _streamRestartTimer?.cancel();
+      _streamRestartTimer = null;
+      _watchdogTimer?.cancel();
+      _watchdogTimer = null;
       await _positionSub?.cancel();
       _positionSub = null;
 
-      // Cấu hình tần suất lấy GPS theo từng hệ điều hành
-      LocationSettings locationSettings;
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        // Bỏ foregroundNotificationConfig của Geolocator vì app đã có ForegroundService
-        // kết nối BLE chính; việc tạo thêm service thứ hai dễ bị Android 12+ chặn khi gọi từ background.
-        locationSettings = AndroidSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 2,
-          intervalDuration: const Duration(milliseconds: 1000),
-        );
-      } else if (defaultTargetPlatform == TargetPlatform.iOS || defaultTargetPlatform == TargetPlatform.macOS) {
-        locationSettings = AppleSettings(
-          accuracy: LocationAccuracy.bestForNavigation,
-          activityType: ActivityType.automotiveNavigation,
-          distanceFilter: 2,
-          pauseLocationUpdatesAutomatically: false,
-          allowBackgroundLocationUpdates: true,
-          showBackgroundLocationIndicator: true,
-        );
-      } else {
-        locationSettings = const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          distanceFilter: 2,
+      _isTracking = true;
+      _streamRestartBackoffSec = 2;
+      _lastRawGpsEventAt = DateTime.now();
+
+      // Trên Android: đảm bảo ConnectService cập nhật với FOREGROUND_SERVICE_TYPE_LOCATION + WakeLock
+      // để hệ điều hành không bóp/ngắt GPS khi tắt màn hình hay đưa app xuống nền.
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        unawaited(
+          ForegroundService.update(
+            title: 'My Bike',
+            text: 'Đang ghi hành trình & định vị GPS liên tục...',
+          ),
         );
       }
 
-      // Khởi tạo stream GPS ngay lập tức
-      _positionSub = Geolocator.getPositionStream(
-        locationSettings: locationSettings,
-      ).listen(
-        (Position position) {
-          _handleNewPosition(position);
-        },
-        onError: (err) {
-          debugPrint('[TripGpsTracker] Lỗi stream GPS: $err');
-        },
-      );
-
-      _isTracking = true;
+      _attachPositionStream();
+      _startGpsStallWatchdog();
 
       // Lấy ngay vị trí ban đầu bất đồng bộ (unawaited) để không chặn luồng khởi động
       unawaited(() async {
         try {
           final initialPos = await Geolocator.getCurrentPosition(
             locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.high,
+              accuracy: LocationAccuracy.bestForNavigation,
               timeLimit: Duration(seconds: 5),
             ),
           );
@@ -466,13 +465,103 @@ class TripGpsTracker {
         }
       }());
 
-      debugPrint('[TripGpsTracker] Đã khởi động ghi GPS chuyến đi với bộ lọc Kalman');
+      debugPrint('[TripGpsTracker] Đã khởi động ghi GPS chuyến đi với bộ lọc Kalman & watchdog tự phục hồi');
       return true;
     } catch (e) {
       debugPrint('[TripGpsTracker] Lỗi khởi động GPS: $e');
       _isTracking = false;
       return false;
     }
+  }
+
+  LocationSettings _buildPlatformLocationSettings() {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      // Dùng bestForNavigation + distanceFilter=0 (1Hz) trên Android để tránh lỗi
+      // FusedLocationProvider stall/batch trên ROM OEM (Samsung/Xiaomi/OPPO) khi distanceFilter > 0.
+      // ConnectService (connectedDevice|location + PARTIAL_WAKE_LOCK) đảm nhận giữ tiến trình sống nền.
+      return AndroidSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        distanceFilter: 0,
+        intervalDuration: const Duration(milliseconds: 1000),
+      );
+    }
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.macOS)) {
+      return AppleSettings(
+        accuracy: LocationAccuracy.bestForNavigation,
+        activityType: ActivityType.automotiveNavigation,
+        distanceFilter: 2,
+        pauseLocationUpdatesAutomatically: false,
+        allowBackgroundLocationUpdates: true,
+        showBackgroundLocationIndicator: true,
+      );
+    }
+    return const LocationSettings(
+      accuracy: LocationAccuracy.bestForNavigation,
+      distanceFilter: 2,
+    );
+  }
+
+  void _attachPositionStream() {
+    if (!_isTracking) return;
+    _positionSub?.cancel();
+    final locationSettings = _buildPlatformLocationSettings();
+    _positionSub = Geolocator.getPositionStream(
+      locationSettings: locationSettings,
+    ).listen(
+      (Position position) {
+        _streamRestartBackoffSec = 2;
+        _handleNewPosition(position);
+      },
+      onError: (err) {
+        debugPrint('[TripGpsTracker] Lỗi stream GPS (sẽ tự khởi động lại): $err');
+        _scheduleStreamRecovery();
+      },
+      onDone: () {
+        if (_isTracking) {
+          debugPrint('[TripGpsTracker] Stream GPS bị OS đóng đột ngột — tự khởi động lại');
+          _scheduleStreamRecovery();
+        }
+      },
+      cancelOnError: false,
+    );
+  }
+
+  void _scheduleStreamRecovery() {
+    if (!_isTracking) return;
+    if (_streamRestartTimer?.isActive ?? false) return;
+    final delaySec = _streamRestartBackoffSec;
+    _streamRestartBackoffSec = math.min(_streamRestartBackoffSec * 2, 8);
+    _streamRestartTimer = Timer(Duration(seconds: delaySec), () {
+      _streamRestartTimer = null;
+      if (!_isTracking) return;
+      _lastRawGpsEventAt = DateTime.now();
+      _attachPositionStream();
+    });
+  }
+
+  void _startGpsStallWatchdog() {
+    _watchdogTimer?.cancel();
+    _watchdogTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (!_isTracking) return;
+      final shouldBeReceivingFixes = _hasStartedActiveRide &&
+          _isBikeConnected &&
+          _isBikeOn &&
+          !_isSideStandDown &&
+          _isDriveMode &&
+          _lastKnownBikeSpeed > TripRecordingPolicy.kActiveContinueSpeedKmh;
+      if (!shouldBeReceivingFixes) return;
+      final lastRaw = _lastRawGpsEventAt;
+      if (lastRaw != null &&
+          DateTime.now().difference(lastRaw).inSeconds >= kGpsStallRestartSeconds) {
+        debugPrint(
+          '[TripGpsTracker] Phát hiện GPS Android bị đóng băng >= ${kGpsStallRestartSeconds}s khi đang chạy — khởi động lại stream!',
+        );
+        _lastRawGpsEventAt = DateTime.now();
+        _attachPositionStream();
+      }
+    });
   }
 
   /// Tiếp nhận mẫu [Position] trong unit test để kiểm chứng rule ghi nhận & mất sóng GPS.
@@ -484,6 +573,16 @@ class TripGpsTracker {
   void _handleNewPosition(Position pos, {DateTime? nowOverride}) {
     _lastPosition = pos;
     final now = nowOverride ?? DateTime.now();
+    _lastRawGpsEventAt = now;
+
+    // Bỏ qua tọa độ giả lập (Mock Location) hoặc mẫu cache cũ từ FusedLocation Android (> 8s)
+    // để chống hiện tượng đường vẽ giật ngược / nhảy loạn khi vừa mở màn hình.
+    if (pos.isMocked) return;
+    final fixAgeSec = now.difference(pos.timestamp).inSeconds;
+    if (fixAgeSec > kMaxFixAgeSeconds) {
+      return;
+    }
+
     final hasValidAccuracy =
         pos.accuracy > 0 && pos.accuracy <= kMaxAcceptableAccuracyMeters;
 
@@ -537,7 +636,25 @@ class TripGpsTracker {
         gapFromLastFixSec > GpsRouteAnalyzer.kSignalLossGapSeconds &&
         distFromLast > GpsRouteAnalyzer.kSignalLossMinJumpMeters;
 
+    // Lọc mẫu fallback mạng/cell độ chính xác kém đột ngột trên Android FusedLocation:
+    // Nếu trong 10s gần nhất vừa có khóa vệ tinh GNSS tốt (<= 12m), bỏ qua mẫu đột nhiên
+    // tụt xuống > 18m kèm nhảy > 20m để không bị vẽ văng khỏi mặt đường.
+    final hasRecentGoodGnss = _lastGoodGnssAt != null &&
+        _lastGoodGnssAccuracy != null &&
+        _lastGoodGnssAccuracy! <= kGnssLockAccuracyMeters &&
+        now.difference(_lastGoodGnssAt!).inSeconds <= kGnssLockRecentWindowSeconds;
+    if (!isSignalLossRestart &&
+        hasRecentGoodGnss &&
+        pos.accuracy > kDegradedJumpAccuracyMeters &&
+        distFromLast > kDegradedJumpMinDistanceMeters) {
+      return;
+    }
+
     _lastValidFixAt = now;
+    if (pos.accuracy <= kGnssLockAccuracyMeters) {
+      _lastGoodGnssAt = now;
+      _lastGoodGnssAccuracy = pos.accuracy;
+    }
 
     // 3. GIỚI HẠN TẦN SUẤT GHI (Time Filter)
     if (!isSignalLossRestart &&
@@ -626,11 +743,18 @@ class TripGpsTracker {
 
   /// Dừng ghi GPS và trả về danh sách điểm đã được làm mịn, lọc sạch
   List<TripGpsPoint> stopTracking() {
+    _streamRestartTimer?.cancel();
+    _streamRestartTimer = null;
+    _watchdogTimer?.cancel();
+    _watchdogTimer = null;
     _positionSub?.cancel();
     _positionSub = null;
     _isTracking = false;
     _hasStartedActiveRide = false;
     _lastValidFixAt = null;
+    _lastRawGpsEventAt = null;
+    _lastGoodGnssAt = null;
+    _lastGoodGnssAccuracy = null;
     _kalmanFilter.reset();
     final smoothed = cleanAndSmoothRoute(_recordedPoints);
     return smoothed;
@@ -647,6 +771,9 @@ class TripGpsTracker {
     _recordedPoints.clear();
     _lastPointTime = null;
     _lastValidFixAt = null;
+    _lastRawGpsEventAt = null;
+    _lastGoodGnssAt = null;
+    _lastGoodGnssAccuracy = null;
     _lastFilteredPoint = null;
     _lastPersistTime = null;
     _recoverySnapshot = null;

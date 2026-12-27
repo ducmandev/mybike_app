@@ -15,7 +15,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName).setMethodCallHandler { call, result ->
+        val handler = MethodChannel.MethodCallHandler { call, result ->
             when (call.method) {
                 "exportToDownloads" -> {
                     val paths = call.argument<List<String>>("paths") ?: emptyList()
@@ -34,6 +34,16 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("FOREGROUND_START_FAILED", e.message, null)
+                    }
+                }
+                "updateForegroundService" -> {
+                    val title = call.argument<String>("title")
+                    val text = call.argument<String>("text")
+                    try {
+                        ConnectService.update(this, title, text)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("FOREGROUND_UPDATE_FAILED", e.message, null)
                     }
                 }
                 "stopForegroundService" -> {
@@ -62,26 +72,12 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vn.datbike/export").setMethodCallHandler { call, result ->
-            when (call.method) {
-                "openMap" -> {
-                    val url = call.argument<String>("url")
-                    try {
-                        if (url != null) {
-                            val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            startActivity(intent)
-                            result.success(true)
-                        } else {
-                            result.error("URL_NULL", "URL is null", null)
-                        }
-                    } catch (e: Exception) {
-                        result.error("MAP_FAILED", e.message, null)
-                    }
-                }
-                else -> result.notImplemented()
-            }
-        }
+        // Đăng ký cùng 1 handler đầy đủ trên cả kênh chính (`vn.mybike/export`)
+        // và kênh tương thích ngược (`vn.datbike/export`) để không bao giờ bị MissingPluginException.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .setMethodCallHandler(handler)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vn.datbike/export")
+            .setMethodCallHandler(handler)
     }
 
     private fun exportToDownloads(paths: List<String>): List<String> {

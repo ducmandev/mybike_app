@@ -1094,4 +1094,80 @@ void main() {
       expect(resumed.distanceKm, closeTo(2.5, 0.01));
     });
   });
+
+  group('Android GPS Anti-Jump & Stale Cache Filtering', () {
+    test('Loại bỏ mẫu cache cũ (> 8s), mẫu giả lập isMocked, và điểm nhảy cell/Wi-Fi accuracy xấu sau khóa GNSS', () {
+      final t0 = DateTime(2026, 12, 27, 8, 30, 0);
+      TripGpsTracker.instance.updateVehicleState(
+        isConnected: true,
+        isBikeOn: true,
+        isSideStandDown: false,
+        isDriveMode: true,
+        speedKmh: 28.0,
+        activeRideStarted: true,
+      );
+
+      // Điểm 1: khóa vệ tinh GNSS chuẩn (accuracy 5m)
+      TripGpsTracker.instance.ingestPositionForTesting(
+        _makePosition(lat: 10.77000, lng: 106.70000, ts: t0, accuracy: 5.0),
+        now: t0,
+      );
+      expect(TripGpsTracker.instance.recordedPoints.length, 1);
+
+      // Điểm 2: mẫu cache cũ 15 giây trước bị FusedLocation xả lại -> phải bị loại bỏ!
+      TripGpsTracker.instance.ingestPositionForTesting(
+        _makePosition(
+          lat: 10.76950,
+          lng: 106.70000,
+          ts: t0.subtract(const Duration(seconds: 13)),
+          accuracy: 6.0,
+        ),
+        now: t0.add(const Duration(seconds: 2)),
+      );
+      expect(TripGpsTracker.instance.recordedPoints.length, 1);
+
+      // Điểm 3: mẫu giả lập (isMocked: true) -> phải bị loại bỏ!
+      TripGpsTracker.instance.ingestPositionForTesting(
+        Position(
+          latitude: 10.77030,
+          longitude: 106.70000,
+          timestamp: t0.add(const Duration(seconds: 3)),
+          accuracy: 5.0,
+          altitude: 10.0,
+          altitudeAccuracy: 3.0,
+          heading: 0.0,
+          headingAccuracy: 5.0,
+          speed: 8.0,
+          speedAccuracy: 0.5,
+          isMocked: true,
+        ),
+        now: t0.add(const Duration(seconds: 3)),
+      );
+      expect(TripGpsTracker.instance.recordedPoints.length, 1);
+
+      // Điểm 4: mẫu fallback mạng/cell độ chính xác tụt xuống 22m và nhảy lệch 35m ngay sau khóa GNSS -> loại!
+      TripGpsTracker.instance.ingestPositionForTesting(
+        _makePosition(
+          lat: 10.77032,
+          lng: 106.70015,
+          ts: t0.add(const Duration(seconds: 4)),
+          accuracy: 22.0,
+        ),
+        now: t0.add(const Duration(seconds: 4)),
+      );
+      expect(TripGpsTracker.instance.recordedPoints.length, 1);
+
+      // Điểm 5: mẫu GNSS chuẩn kế tiếp (accuracy 6m) -> được ghi mượt mà
+      TripGpsTracker.instance.ingestPositionForTesting(
+        _makePosition(
+          lat: 10.77025,
+          lng: 106.70000,
+          ts: t0.add(const Duration(seconds: 5)),
+          accuracy: 6.0,
+        ),
+        now: t0.add(const Duration(seconds: 5)),
+      );
+      expect(TripGpsTracker.instance.recordedPoints.length, 2);
+    });
+  });
 }

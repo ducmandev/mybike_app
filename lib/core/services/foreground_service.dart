@@ -5,7 +5,7 @@ import 'package:permission_handler/permission_handler.dart';
 /// Quản lý Foreground Service gốc trên Android và Background Keep-Alive trên iOS
 /// để giữ kết nối BLE sống liên tục trong nền (ngay cả khi vuốt đóng app hay tắt màn hình).
 class ForegroundService {
-  static const _channel = MethodChannel('vn.datbike/export');
+  static const _channel = MethodChannel('vn.mybike/export');
   static const MethodChannel _iosChannel =
       MethodChannel('com.datbike.mybike/ios_background');
 
