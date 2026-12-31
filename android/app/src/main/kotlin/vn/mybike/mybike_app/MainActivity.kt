@@ -78,6 +78,7 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler(handler)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vn.datbike/export")
             .setMethodCallHandler(handler)
+        CertifiedKeyAttestationChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     private fun exportToDownloads(paths: List<String>): List<String> {

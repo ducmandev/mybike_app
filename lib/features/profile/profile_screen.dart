@@ -318,6 +318,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
                     const PanelDivider(),
 
+                    // 1.2 Xác thực v1.15.1 & Đăng ký VMS (Lab cô lập)
+                    PanelActionRow(
+                      icon: Icons.science_rounded,
+                      iconColor: AppColors.amber,
+                      title: 'Xác thực v1.15.1 & Đăng ký VMS (Lab)',
+                      subtitle: 'Chẩn đoán cô lập Android Keystore P-256, VMS & BLE',
+                      onTap: () {
+                        Navigator.of(context).pushNamed('/certified-auth-lab');
+                      },
+                    ),
+
+                    const PanelDivider(),
+
                     // 2. Bác Sĩ Pin & Chẩn đoán BMS (động theo cấu hình 20S NMC / 23S LFP)
                     PanelActionRow(
                       icon: Icons.medical_services_outlined,

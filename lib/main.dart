@@ -18,6 +18,7 @@ import 'features/settings/vehicle_management_screen.dart';
 import 'features/home/home_shell.dart';
 import 'features/logs/logs_screen.dart';
 import 'features/ota/ota_screen.dart';
+import 'features/certified_auth_lab/certified_auth_lab_screen.dart';
 import 'ui/app_theme.dart';
 
 void main() {
@@ -61,6 +62,7 @@ class MyBikeApp extends StatelessWidget {
         '/garage': (_) => const VehicleManagementScreen(),
         '/logs': (_) => const LogsScreen(),
         '/ota': (_) => const OtaScreen(),
+        '/certified-auth-lab': (_) => const CertifiedAuthLabScreen(),
       },
     );
   }
